@@ -52,6 +52,7 @@ private fun App() {
             .onFailure { Toast.makeText(context, "Gagal mengimpor media", Toast.LENGTH_LONG).show() }
     }
     val current = projects.find { it.id == openId }
+    UpdatePrompt(visible = current == null)
     if (current == null) {
         HomeScreen(projects,
             onNew = { picker.launch(arrayOf("video/*", "image/*")) },

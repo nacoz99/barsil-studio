@@ -10,8 +10,10 @@ android {
         applicationId = "com.barsil.studio"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        // Di GitHub Actions nomornya naik otomatis setiap build
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0
+        versionCode = 100 + build
+        versionName = "0.4.$build"
     }
     signingConfigs {
         // Kunci uji tetap, agar update APK tidak perlu uninstall
@@ -32,6 +34,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")

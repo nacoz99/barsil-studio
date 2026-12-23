@@ -29,4 +29,4 @@ Satu modul dulu, dipisah per paket (project, media, ui). Engine dipisah jadi mod
 Compose, AndroidX Activity/Lifecycle, Media3. JUnit (EPL) hanya untuk tes.
 
 ## Build
-Push ke main = APK di Actions Artifacts. Push tag v* = GitHub Releases.
+Push ke main = rilis baru di GitHub Releases. Aplikasi memeriksa rilis terbaru dan menawarkan pembaruan.
