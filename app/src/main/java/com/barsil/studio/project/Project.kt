@@ -6,10 +6,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+/** Teks di atas video. position: 0 atas, 1 tengah, 2 bawah. */
+data class TextLayer(val text: String, val startMs: Long, val endMs: Long, val position: Int = 2) {
+    /** Posisi vertikal dalam koordinat -1 (bawah) sampai 1 (atas). */
+    val y get() = 0.7f * (1 - position)
+}
+
 data class Project(
     val id: String, val name: String, val uri: String, val isVideo: Boolean,
     val width: Int, val height: Int, val editedAt: Long,
-    val clips: List<Clip> = emptyList()
+    val clips: List<Clip> = emptyList(),
+    val texts: List<TextLayer> = emptyList(),
+    val music: String? = null
 ) {
     val resolution get() = if (width > 0 && height > 0) "${width}×$height" else "Resolusi tidak diketahui"
 }
@@ -22,6 +30,10 @@ class ProjectStore(context: Context) {
             optDouble("speed", 1.0).toFloat(), optDouble("volume", 1.0).toFloat()) }
     }
 
+    private fun readTexts(a: JSONArray?): List<TextLayer> = List(a?.length() ?: 0) { i ->
+        a!!.getJSONObject(i).run { TextLayer(getString("text"), getLong("start"), getLong("end"), getInt("pos")) }
+    }
+
     fun load(): List<Project> {
         if (!file.baseFile.exists()) return emptyList()
         return runCatching {
@@ -29,7 +41,8 @@ class ProjectStore(context: Context) {
             List(a.length()) { i ->
                 a.getJSONObject(i).run {
                     Project(getString("id"), getString("name"), getString("uri"), getBoolean("video"),
-                        getInt("w"), getInt("h"), getLong("editedAt"), readClips(optJSONArray("clips")))
+                        getInt("w"), getInt("h"), getLong("editedAt"), readClips(optJSONArray("clips")),
+                        readTexts(optJSONArray("texts")), optString("music").ifEmpty { null })
                 }
             }
         }.getOrElse {
@@ -42,7 +55,9 @@ class ProjectStore(context: Context) {
     fun save(projects: List<Project>) {
         val a = JSONArray()
         projects.forEach {
-            a.put(JSONObject().put("id", it.id).put("name", it.name).put("uri", it.uri)
+            val texts = JSONArray(it.texts.map { t -> JSONObject().put("text", t.text)
+                .put("start", t.startMs).put("end", t.endMs).put("pos", t.position) })
+            a.put(JSONObject().put("texts", texts).putOpt("music", it.music).put("id", it.id).put("name", it.name).put("uri", it.uri)
                 .put("video", it.isVideo).put("w", it.width).put("h", it.height).put("editedAt", it.editedAt)
                 .put("clips", JSONArray(it.clips.map { c -> JSONObject().put("uri", c.uri)
                     .put("source", c.sourceMs).put("start", c.startMs).put("end", c.endMs)

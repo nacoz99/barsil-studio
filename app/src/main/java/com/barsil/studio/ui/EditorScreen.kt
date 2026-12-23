@@ -1,6 +1,11 @@
 package com.barsil.studio.ui
 
 import android.graphics.Bitmap
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.widget.Toast
@@ -74,9 +79,33 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         player.volume = c.volume
     }
 
+    fun change(new: Project) = onChange(new.copy(clips = clips, editedAt = System.currentTimeMillis()))
     fun save(new: List<Clip>) {
         clips = new
         onChange(project.copy(clips = new, editedAt = System.currentTimeMillis()))
+    }
+    var addingText by remember { mutableStateOf(false) }
+    var removingText by remember { mutableStateOf<TextLayer?>(null) }
+
+    // Musik latar untuk preview, mengikuti posisi video
+    val music = remember { ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ONE } }
+    DisposableEffect(music) { onDispose { music.release() } }
+    LaunchedEffect(project.music) {
+        music.clearMediaItems()
+        project.music?.let { music.setMediaItem(MediaItem.fromUri(it)); music.prepare() }
+    }
+    LaunchedEffect(playing) {
+        if (playing) {
+            val length = music.duration
+            music.seekTo(if (length > 0) position % length else position)
+            music.play()
+        } else music.pause()
+    }
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }.onSuccess { change(project.copy(music = uri.toString())) }
+            .onFailure { Toast.makeText(context, "Audio gagal ditambahkan", Toast.LENGTH_LONG).show() }
     }
     fun edit(new: List<Clip>) {
         if (new == clips) {
@@ -123,29 +152,42 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             .onFailure { Toast.makeText(context, "Video gagal ditambahkan", Toast.LENGTH_LONG).show() }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onBack) { Text("Kembali") }
+    Column(Modifier.fillMaxSize().background(Panel)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onBack) { Text("✕", fontSize = 22.sp) }
             Spacer(Modifier.weight(1f))
-            TextButton({ player.pause(); redo = redo + listOf(clips); save(undo.last()); undo = undo.dropLast(1) },
-                enabled = undo.isNotEmpty()) { Text("Undo") }
-            TextButton({ player.pause(); undo = undo + listOf(clips); save(redo.last()); redo = redo.dropLast(1) },
-                enabled = redo.isNotEmpty()) { Text("Redo") }
-            Button({ export() }, enabled = clips.isNotEmpty()) { Text("Ekspor") }
+            Button({ export() }, enabled = clips.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) { Text("Ekspor") }
         }
-        AndroidView({ PlayerView(it).apply { this.player = player; useController = false } },
-            Modifier.weight(1f).fillMaxWidth())
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-            TextButton({ player.pause(); seek(position - 33) }) { Text("-1 frame") }
-            Button({
+
+        val ratio = if (project.width > 0 && project.height > 0) project.width.toFloat() / project.height else 9f / 16f
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.aspectRatio(ratio)) {
+                AndroidView({ PlayerView(it).apply { this.player = player; useController = false } },
+                    Modifier.fillMaxSize())
+                val size = with(LocalDensity.current) { (maxWidth * 0.07f).toSp() }
+                project.texts.filter { position >= it.startMs && position < it.endMs }.forEach {
+                    Text(it.text, Modifier.align(BiasAlignment(0f, -it.y)), color = Color.White,
+                        fontSize = size, textAlign = TextAlign.Center)
+                }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${time(position)} / ${time(total)}", Modifier.weight(1f), fontSize = 12.sp)
+            TextButton({
                 if (playing) player.pause() else {
                     if (player.playbackState == Player.STATE_ENDED) seek(0)
                     player.play()
                 }
-            }) { Text(if (playing) "Jeda" else "Putar") }
-            TextButton({ player.pause(); seek(position + 33) }) { Text("+1 frame") }
+            }) { Text(if (playing) "❚❚" else "▶", fontSize = 22.sp) }
+            Row(Modifier.weight(1f), Arrangement.End) {
+                TextButton({ player.pause(); redo = redo + listOf(clips); save(undo.last()); undo = undo.dropLast(1) },
+                    enabled = undo.isNotEmpty()) { Text("↶", fontSize = 22.sp) }
+                TextButton({ player.pause(); undo = undo + listOf(clips); save(redo.last()); redo = redo.dropLast(1) },
+                    enabled = redo.isNotEmpty()) { Text("↷", fontSize = 22.sp) }
+            }
         }
-        Text("${time(position)} / ${time(total)}", Modifier.align(Alignment.CenterHorizontally))
 
         val scroll = rememberScrollState()
         val dragged by scroll.interactionSource.collectIsDraggedAsState()
@@ -159,49 +201,123 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             if (!userScroll) scroll.scrollTo((position * pxPerMs).toInt())
         }
         val active = clips.locate(position).first
-        BoxWithConstraints(Modifier.fillMaxWidth().height(72.dp)) {
+        fun width(ms: Long) = (ms / 1000f * zoom).dp
+        BoxWithConstraints(Modifier.fillMaxWidth().height(160.dp)) {
             val half = maxWidth / 2
             Row(Modifier.horizontalScroll(scroll).padding(vertical = 8.dp)) {
                 Spacer(Modifier.width(half))
-                clips.forEachIndexed { i, c ->
-                    ClipStrip(c, (c.lengthMs / 1000f * zoom).dp, i == active)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.height(56.dp)) {
+                        clips.forEachIndexed { i, c -> ClipStrip(c, width(c.lengthMs), i == active) }
+                    }
+                    Track(if (project.music == null) "+ Tambahkan audio" else "♪ Musik latar (ketuk untuk hapus)",
+                        width(total)) {
+                        player.pause()
+                        if (project.music == null) musicPicker.launch(arrayOf("audio/*"))
+                        else change(project.copy(music = null))
+                    }
+                    Box(Modifier.width(width(total)).height(32.dp)) {
+                        if (project.texts.isEmpty()) Track("+ Tambahkan teks", width(total)) { addingText = true }
+                        project.texts.forEach { t ->
+                            Box(Modifier.offset(x = width(t.startMs)).width(width(t.endMs - t.startMs))
+                                .fillMaxHeight().background(Color(0xFF7A4E00))
+                                .clickable { player.pause(); removingText = t }) {
+                                Text(t.text, Modifier.padding(6.dp), fontSize = 12.sp, maxLines = 1)
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.width(half))
             }
             Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color.White))
+            Button({ picker.launch(arrayOf("video/*")) },
+                Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 8.dp).size(48.dp),
+                shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(0.dp)) { Text("+", fontSize = 24.sp) }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
+
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
             val some = clips.isNotEmpty()
-            TextButton({ edit(clips.split(position)) }, enabled = some) { Text("Split") }
-            TextButton({
+            Tool("✂", "Split", some) { edit(clips.split(position)) }
+            Tool("T", "Teks", some) { player.pause(); addingText = true }
+            Tool("♪", "Audio", some) { player.pause(); musicPicker.launch(arrayOf("audio/*")) }
+            Tool("⇥", "Mulai", some) {
                 val start = clips.startOf(active)
-                val new = clips.trimStart(position)
-                edit(new); position = start
-            }, enabled = some) { Text("Mulai di sini") }
-            TextButton({ edit(clips.trimEnd(position)) }, enabled = some) { Text("Akhiri di sini") }
-            TextButton({ edit(clips.filterIndexed { i, _ -> i != active }) }, enabled = clips.size > 1) { Text("Hapus") }
-            TextButton({ edit(clips.take(active + 1) + clips.drop(active)) }, enabled = some) { Text("Duplikat") }
+                edit(clips.trimStart(position)); position = start
+            }
+            Tool("⇤", "Akhiri", some) { edit(clips.trimEnd(position)) }
             clips.getOrNull(active)?.let { c ->
-                fun change(new: Clip) = edit(clips.mapIndexed { i, old -> if (i == active) new else old })
+                fun replace(new: Clip) = edit(clips.mapIndexed { i, old -> if (i == active) new else old })
                 val speeds = listOf(0.5f, 1f, 1.5f, 2f, 4f)
                 val volumes = listOf(1f, 0.5f, 0f)
-                TextButton({ change(c.copy(speed = speeds[(speeds.indexOf(c.speed) + 1) % speeds.size])) }) {
-                    Text("Kecepatan ${c.speed}x")
-                }
-                TextButton({ change(c.copy(volume = volumes[(volumes.indexOf(c.volume) + 1) % volumes.size])) }) {
-                    Text("Volume ${(c.volume * 100).toInt()}%")
+                Tool("»", "${c.speed}x", true) { replace(c.copy(speed = speeds[(speeds.indexOf(c.speed) + 1) % speeds.size])) }
+                Tool("🔊", "${(c.volume * 100).toInt()}%", true) {
+                    replace(c.copy(volume = volumes[(volumes.indexOf(c.volume) + 1) % volumes.size]))
                 }
             }
-            TextButton({ picker.launch(arrayOf("video/*")) }) { Text("Tambah video") }
-            TextButton({ zoom = (zoom * 1.5f).coerceAtMost(300f) }) { Text("Zoom +") }
-            TextButton({ zoom = (zoom / 1.5f).coerceAtLeast(8f) }) { Text("Zoom −") }
+            Tool("⧉", "Duplikat", some) { edit(clips.take(active + 1) + clips.drop(active)) }
+            Tool("🗑", "Hapus", clips.size > 1) { edit(clips.filterIndexed { i, _ -> i != active }) }
+            Tool("＋", "Zoom", true) { zoom = (zoom * 1.5f).coerceAtMost(300f) }
+            Tool("－", "Zoom", true) { zoom = (zoom / 1.5f).coerceAtLeast(8f) }
         }
+    }
+
+    if (addingText) {
+        var input by remember { mutableStateOf("") }
+        var place by remember { mutableIntStateOf(2) }
+        AlertDialog(onDismissRequest = { addingText = false },
+            title = { Text("Tambah teks") },
+            text = {
+                Column {
+                    OutlinedTextField(input, { input = it })
+                    Row {
+                        listOf("Atas", "Tengah", "Bawah").forEachIndexed { i, label ->
+                            TextButton({ place = i }) { Text(if (place == i) "● $label" else label) }
+                        }
+                    }
+                    Text("Tampil 3 detik mulai dari garis putih", fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    change(project.copy(texts = project.texts + TextLayer(input.trim(), position, position + 3000, place)))
+                    addingText = false
+                }, enabled = input.isNotBlank()) { Text("Tambah") }
+            },
+            dismissButton = { TextButton({ addingText = false }) { Text("Batal") } })
+    }
+    removingText?.let { t ->
+        AlertDialog(onDismissRequest = { removingText = null },
+            title = { Text("Hapus teks?") },
+            text = { Text(t.text) },
+            confirmButton = { TextButton({ change(project.copy(texts = project.texts - t)); removingText = null }) { Text("Hapus") } },
+            dismissButton = { TextButton({ removingText = null }) { Text("Batal") } })
     }
     exporting?.let { e ->
         AlertDialog(onDismissRequest = {},
             title = { Text("Mengekspor video") },
             text = { Text("$progress% — jangan tutup aplikasi") },
             confirmButton = { TextButton({ e.cancel(); exporting = null }) { Text("Batalkan") } })
+    }
+}
+
+private val Accent = Color(0xFFFFB300)
+private val Panel = Color(0xFF141414)
+
+@Composable
+private fun Tool(icon: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Column(Modifier.width(72.dp).clickable(enabled = enabled, onClick = onClick).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        val color = if (enabled) Color.White else Color.Gray
+        Text(icon, fontSize = 22.sp, color = color)
+        Text(label, fontSize = 12.sp, color = color)
+    }
+}
+
+@Composable
+private fun Track(label: String, width: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    Box(Modifier.width(width.coerceAtLeast(240.dp)).height(32.dp).background(Color(0xFF262626)).clickable(onClick = onClick),
+        contentAlignment = Alignment.CenterStart) {
+        Text(label, Modifier.padding(horizontal = 8.dp), fontSize = 12.sp, color = Color.Gray)
     }
 }
 

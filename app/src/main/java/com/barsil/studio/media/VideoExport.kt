@@ -2,6 +2,10 @@ package com.barsil.studio.media
 
 import android.content.ContentValues
 import android.content.Context
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -15,7 +19,11 @@ import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SpeedChangingAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.TextOverlay
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -27,6 +35,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.barsil.studio.project.Clip
 import com.barsil.studio.project.Project
+import com.barsil.studio.project.TextLayer
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -57,8 +66,10 @@ class VideoExport(
         val w = project.width.takeIf { it > 0 } ?: 1080
         val h = project.height.takeIf { it > 0 } ?: 1920
         val scale = minOf(1f, 1080f / minOf(w, h))
+        val outWidth = (w * scale).toInt() / 2 * 2
         val frame = Presentation.createForWidthAndHeight(
-            (w * scale).toInt() / 2 * 2, (h * scale).toInt() / 2 * 2, Presentation.LAYOUT_SCALE_TO_FIT)
+            outWidth, (h * scale).toInt() / 2 * 2, Presentation.LAYOUT_SCALE_TO_FIT)
+        var clipStart = 0L
 
         val items = clips.map { c ->
             val media = MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
@@ -73,14 +84,47 @@ class VideoExport(
                 override fun getSpeed(timeUs: Long) = c.speed
                 override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
             })
-            val video: List<Effect> = if (c.speed != 1f) listOf(frame, SpeedChangeEffect(c.speed)) else listOf(frame)
+            val video = mutableListOf<Effect>(frame)
+            val start = clipStart
+            val end = start + c.lengthMs
+            clipStart = end
+            val overlays: List<TextureOverlay> = project.texts
+                .filter { it.startMs < end && it.endMs > start }
+                .map { overlay(it, start, c.speed, outWidth) }
+            if (overlays.isNotEmpty()) video += OverlayEffect(overlays)
+            if (c.speed != 1f) video += SpeedChangeEffect(c.speed)
             EditedMediaItem.Builder(media).setEffects(Effects(audio, video)).build()
         }
-        val composition = Composition.Builder(listOf(EditedMediaItemSequence.Builder(items).build()))
+        val sequences = mutableListOf(EditedMediaItemSequence.Builder(items).build())
+        project.music?.let {
+            val music = EditedMediaItem.Builder(MediaItem.fromUri(it)).setRemoveVideo(true).build()
+            sequences += EditedMediaItemSequence(listOf(music), /* isLooping= */ true)
+        }
+        val composition = Composition.Builder(sequences)
             .experimentalSetForceAudioTrack(true)
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
         transformer.start(composition, output.absolutePath)
+    }
+
+    private fun overlay(layer: TextLayer, clipStartMs: Long, speed: Float, width: Int) = object : TextOverlay() {
+        private val content = SpannableString(layer.text).apply {
+            setSpan(AbsoluteSizeSpan((width * 0.07f).toInt()), 0, length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(android.graphics.Color.WHITE), 0, length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+        }
+        private var firstUs = C.TIME_UNSET
+
+        override fun getText(presentationTimeUs: Long) = content
+
+        override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+            // Waktu dihitung dari frame pertama klip, lalu disesuaikan dengan kecepatan
+            if (firstUs == C.TIME_UNSET) firstUs = presentationTimeUs
+            val at = clipStartMs + ((presentationTimeUs - firstUs) / 1000 / speed).toLong()
+            return OverlaySettings.Builder()
+                .setBackgroundFrameAnchor(0f, layer.y)
+                .setAlphaScale(if (at >= layer.startMs && at < layer.endMs) 1f else 0f)
+                .build()
+        }
     }
 
     fun progress(): Int {
