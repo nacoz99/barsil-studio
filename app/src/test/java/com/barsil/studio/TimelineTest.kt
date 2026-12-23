@@ -15,5 +15,10 @@ class TimelineTest {
         assertEquals(3000L, clips.trimStart(1000)[0].lengthMs)
         assertEquals(500L, clips.trimEnd(4500)[1].lengthMs)
     }
+    @Test fun kecepatan() {
+        val r = listOf(Clip("a", 4000, speed = 2f)).split(500)
+        assertEquals(listOf(500L, 1500L), r.map { it.lengthMs })
+        assertEquals(1000L, r[0].endMs)
+    }
     @Test fun locate() = assertEquals(1 to 500L, clips.locate(4500))
 }

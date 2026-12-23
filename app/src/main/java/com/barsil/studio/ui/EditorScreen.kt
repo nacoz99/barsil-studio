@@ -26,6 +26,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.barsil.studio.media.VideoExport
 import com.barsil.studio.media.videoClip
 import com.barsil.studio.project.*
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,29 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
     val player = remember { ExoPlayer.Builder(context).build() }
     val total = clips.sumOf { it.lengthMs }
 
+    var exporting by remember { mutableStateOf<VideoExport?>(null) }
+    var progress by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) { onDispose { exporting?.cancel() } }
+    LaunchedEffect(exporting) {
+        while (true) { val e = exporting ?: break; progress = e.progress(); delay(250) }
+    }
+    fun export() {
+        player.pause(); progress = 0
+        runCatching {
+            VideoExport(context, clips, project) { message ->
+                exporting = null
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }.also { it.start() }
+        }.onSuccess { exporting = it }
+            .onFailure { Toast.makeText(context, "Ekspor gagal: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    /** Samakan kecepatan dan volume preview dengan klip yang sedang diputar. */
+    fun applyClip(index: Int) {
+        val c = clips.getOrNull(index) ?: return
+        if (player.playbackParameters.speed != c.speed) player.setPlaybackSpeed(c.speed)
+        player.volume = c.volume
+    }
+
     fun save(new: List<Clip>) {
         clips = new
         onChange(project.copy(clips = new, editedAt = System.currentTimeMillis()))
@@ -64,7 +88,8 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
     fun seek(ms: Long) {
         position = ms.coerceIn(0, clips.sumOf { it.lengthMs })
         val (i, at) = clips.locate(position)
-        player.seekTo(i, at)
+        applyClip(i)
+        player.seekTo(i, clips.getOrNull(i)?.toSource(at) ?: 0)
     }
 
     DisposableEffect(player) { onDispose { player.release() } }
@@ -82,7 +107,12 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
     LaunchedEffect(player) {
         while (true) {
             playing = player.isPlaying
-            if (playing && !userScroll) position = clips.startOf(player.currentMediaItemIndex) + player.currentPosition
+            val i = player.currentMediaItemIndex
+            val c = clips.getOrNull(i)
+            if (playing && c != null) {
+                applyClip(i)
+                if (!userScroll) position = clips.startOf(i) + (player.currentPosition / c.speed).toLong()
+            }
             delay(30)
         }
     }
@@ -101,6 +131,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                 enabled = undo.isNotEmpty()) { Text("Undo") }
             TextButton({ player.pause(); undo = undo + listOf(clips); save(redo.last()); redo = redo.dropLast(1) },
                 enabled = redo.isNotEmpty()) { Text("Redo") }
+            Button({ export() }, enabled = clips.isNotEmpty()) { Text("Ekspor") }
         }
         AndroidView({ PlayerView(it).apply { this.player = player; useController = false } },
             Modifier.weight(1f).fillMaxWidth())
@@ -150,10 +181,27 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             TextButton({ edit(clips.trimEnd(position)) }, enabled = some) { Text("Akhiri di sini") }
             TextButton({ edit(clips.filterIndexed { i, _ -> i != active }) }, enabled = clips.size > 1) { Text("Hapus") }
             TextButton({ edit(clips.take(active + 1) + clips.drop(active)) }, enabled = some) { Text("Duplikat") }
+            clips.getOrNull(active)?.let { c ->
+                fun change(new: Clip) = edit(clips.mapIndexed { i, old -> if (i == active) new else old })
+                val speeds = listOf(0.5f, 1f, 1.5f, 2f, 4f)
+                val volumes = listOf(1f, 0.5f, 0f)
+                TextButton({ change(c.copy(speed = speeds[(speeds.indexOf(c.speed) + 1) % speeds.size])) }) {
+                    Text("Kecepatan ${c.speed}x")
+                }
+                TextButton({ change(c.copy(volume = volumes[(volumes.indexOf(c.volume) + 1) % volumes.size])) }) {
+                    Text("Volume ${(c.volume * 100).toInt()}%")
+                }
+            }
             TextButton({ picker.launch(arrayOf("video/*")) }) { Text("Tambah video") }
             TextButton({ zoom = (zoom * 1.5f).coerceAtMost(300f) }) { Text("Zoom +") }
             TextButton({ zoom = (zoom / 1.5f).coerceAtLeast(8f) }) { Text("Zoom −") }
         }
+    }
+    exporting?.let { e ->
+        AlertDialog(onDismissRequest = {},
+            title = { Text("Mengekspor video") },
+            text = { Text("$progress% — jangan tutup aplikasi") },
+            confirmButton = { TextButton({ e.cancel(); exporting = null }) { Text("Batalkan") } })
     }
 }
 

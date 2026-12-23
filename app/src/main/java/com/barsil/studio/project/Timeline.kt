@@ -2,8 +2,11 @@ package com.barsil.studio.project
 
 const val MIN_CLIP_MS = 100L
 
-data class Clip(val uri: String, val sourceMs: Long, val startMs: Long = 0, val endMs: Long = sourceMs) {
-    val lengthMs get() = endMs - startMs
+data class Clip(val uri: String, val sourceMs: Long, val startMs: Long = 0, val endMs: Long = sourceMs,
+    val speed: Float = 1f, val volume: Float = 1f) {
+    val lengthMs get() = ((endMs - startMs) / speed).toLong()
+    /** Posisi di timeline (relatif klip) menjadi durasi di media sumber. */
+    fun toSource(timelineMs: Long) = (timelineMs * speed).toLong()
 }
 
 fun List<Clip>.startOf(index: Int) = take(index).sumOf { it.lengthMs }
@@ -24,19 +27,19 @@ fun List<Clip>.split(positionMs: Long): List<Clip> {
     val (i, at) = locate(positionMs)
     val c = getOrNull(i) ?: return this
     if (at < MIN_CLIP_MS || c.lengthMs - at < MIN_CLIP_MS) return this
-    return replace(i, c.copy(endMs = c.startMs + at), c.copy(startMs = c.startMs + at))
+    return replace(i, c.copy(endMs = c.startMs + c.toSource(at)), c.copy(startMs = c.startMs + c.toSource(at)))
 }
 
 fun List<Clip>.trimStart(positionMs: Long): List<Clip> {
     val (i, at) = locate(positionMs)
     val c = getOrNull(i) ?: return this
     if (at <= 0 || c.lengthMs - at < MIN_CLIP_MS) return this
-    return replace(i, c.copy(startMs = c.startMs + at))
+    return replace(i, c.copy(startMs = c.startMs + c.toSource(at)))
 }
 
 fun List<Clip>.trimEnd(positionMs: Long): List<Clip> {
     val (i, at) = locate(positionMs)
     val c = getOrNull(i) ?: return this
     if (at < MIN_CLIP_MS || at >= c.lengthMs) return this
-    return replace(i, c.copy(endMs = c.startMs + at))
+    return replace(i, c.copy(endMs = c.startMs + c.toSource(at)))
 }
