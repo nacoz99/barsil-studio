@@ -8,13 +8,18 @@ import java.io.File
 
 data class Project(
     val id: String, val name: String, val uri: String, val isVideo: Boolean,
-    val width: Int, val height: Int, val editedAt: Long
+    val width: Int, val height: Int, val editedAt: Long,
+    val clips: List<Clip> = emptyList()
 ) {
     val resolution get() = if (width > 0 && height > 0) "${width}×$height" else "Resolusi tidak diketahui"
 }
 
 class ProjectStore(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "projects.json"))
+
+    private fun readClips(a: JSONArray?): List<Clip> = List(a?.length() ?: 0) { i ->
+        a!!.getJSONObject(i).run { Clip(getString("uri"), getLong("source"), getLong("start"), getLong("end")) }
+    }
 
     fun load(): List<Project> {
         if (!file.baseFile.exists()) return emptyList()
@@ -23,7 +28,7 @@ class ProjectStore(context: Context) {
             List(a.length()) { i ->
                 a.getJSONObject(i).run {
                     Project(getString("id"), getString("name"), getString("uri"), getBoolean("video"),
-                        getInt("w"), getInt("h"), getLong("editedAt"))
+                        getInt("w"), getInt("h"), getLong("editedAt"), readClips(optJSONArray("clips")))
                 }
             }
         }.getOrElse {
@@ -37,7 +42,9 @@ class ProjectStore(context: Context) {
         val a = JSONArray()
         projects.forEach {
             a.put(JSONObject().put("id", it.id).put("name", it.name).put("uri", it.uri)
-                .put("video", it.isVideo).put("w", it.width).put("h", it.height).put("editedAt", it.editedAt))
+                .put("video", it.isVideo).put("w", it.width).put("h", it.height).put("editedAt", it.editedAt)
+                .put("clips", JSONArray(it.clips.map { c -> JSONObject().put("uri", c.uri)
+                    .put("source", c.sourceMs).put("start", c.startMs).put("end", c.endMs) })))
         }
         val out = file.startWrite()
         try {

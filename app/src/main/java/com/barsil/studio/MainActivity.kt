@@ -59,6 +59,8 @@ private fun App() {
             onDelete = { p -> update(projects.filter { it.id != p.id }) })
     } else {
         BackHandler { openId = null }
-        PreviewScreen(current) { openId = null }
+        if (current.isVideo) key(current.id) {
+            EditorScreen(current, onChange = { p -> update(projects.map { if (it.id == p.id) p else it }) }) { openId = null }
+        } else PreviewScreen(current) { openId = null }
     }
 }

@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.barsil.studio.project.Clip
+import com.barsil.studio.project.MIN_CLIP_MS
 import com.barsil.studio.project.Project
 import java.util.UUID
 
@@ -34,4 +36,15 @@ fun importMedia(context: Context, uri: Uri): Project {
     }
     return Project(UUID.randomUUID().toString(), name.substringBeforeLast('.'), uri.toString(),
         isVideo, w, h, System.currentTimeMillis())
+}
+
+fun videoClip(context: Context, uri: Uri): Clip {
+    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val r = MediaMetadataRetriever()
+    try {
+        r.setDataSource(context, uri)
+        val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+        require(ms >= MIN_CLIP_MS) { "Durasi video tidak terbaca" }
+        return Clip(uri.toString(), ms)
+    } finally { r.release() }
 }
