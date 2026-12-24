@@ -109,9 +109,22 @@ class VideoExport(
             EditedMediaItem.Builder(media).setEffects(Effects(audio, video)).build()
         }
         val sequences = mutableListOf(EditedMediaItemSequence.Builder(items).build())
-        project.music?.let {
-            val music = EditedMediaItem.Builder(MediaItem.fromUri(it)).setRemoveVideo(true).build()
+        project.music?.let { uri ->
+            val music = EditedMediaItem.Builder(MediaItem.fromUri(uri)).setRemoveVideo(true).build()
             sequences += EditedMediaItemSequence(listOf(music), /* isLooping= */ true)
+        }
+        project.audioTracks.forEach { track ->
+            val processors = mutableListOf<AudioProcessor>()
+            if (track.volume != 1f) processors += ChannelMixingAudioProcessor().apply {
+                for (channels in 1..8) putChannelMixingMatrix(
+                    ChannelMixingMatrix.create(channels, channels).scaleBy(track.volume.coerceIn(0f, 2f))
+                )
+            }
+            val audio = EditedMediaItem.Builder(MediaItem.fromUri(track.uri))
+                .setRemoveVideo(true)
+                .setEffects(Effects(processors, emptyList()))
+                .build()
+            sequences += EditedMediaItemSequence(listOf(audio), /* isLooping= */ true)
         }
         val composition = Composition.Builder(sequences)
             .experimentalSetForceAudioTrack(true)

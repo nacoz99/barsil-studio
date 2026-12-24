@@ -106,10 +106,28 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
     var addingText by remember { mutableStateOf(false) }
     var choosingTransition by remember { mutableStateOf(false) }
     var removingText by remember { mutableStateOf<TextLayer?>(null) }
+    var editingAudioTrack by remember { mutableIntStateOf(-1) }
 
     // Musik latar untuk preview, mengikuti posisi video
     val music = remember { ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ONE } }
     DisposableEffect(music) { onDispose { music.release() } }
+    val extraAudioPlayers = remember(project.audioTracks) {
+        project.audioTracks.map { ExoPlayer.Builder(context).build() }
+    }
+    DisposableEffect(extraAudioPlayers) {
+        onDispose { extraAudioPlayers.forEach { it.release() } }
+    }
+    LaunchedEffect(project.audioTracks, extraAudioPlayers) {
+        extraAudioPlayers.forEachIndexed { index, audioPlayer ->
+            audioPlayer.setMediaItem(MediaItem.fromUri(project.audioTracks[index].uri))
+            audioPlayer.volume = project.audioTracks[index].volume.coerceIn(0f, 2f)
+            audioPlayer.prepare()
+        }
+    }
+    LaunchedEffect(playing, extraAudioPlayers) {
+        if (playing) extraAudioPlayers.forEach { it.seekTo(position); it.play() }
+        else extraAudioPlayers.forEach { it.pause() }
+    }
     LaunchedEffect(project.music) {
         music.clearMediaItems()
         project.music?.let { music.setMediaItem(MediaItem.fromUri(it)); music.prepare() }
@@ -125,6 +143,12 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         if (uri != null) runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }.onSuccess { change(project.copy(music = uri.toString())) }
+            .onFailure { Toast.makeText(context, "Audio gagal ditambahkan", Toast.LENGTH_LONG).show() }
+    }
+    val audioTrackPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }.onSuccess { change(project.copy(audioTracks = project.audioTracks + AudioLayer(uri.toString()))) }
             .onFailure { Toast.makeText(context, "Audio gagal ditambahkan", Toast.LENGTH_LONG).show() }
     }
     fun edit(new: List<Clip>) {
@@ -146,13 +170,16 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
 
     fun seek(ms: Long) {
         position = ms.coerceIn(0, clips.sumOf { it.lengthMs })
+        extraAudioPlayers.forEach { it.seekTo(position) }
         val (i, at) = clips.locate(position)
         applyClip(i)
         seeks.trySend(i to (clips.getOrNull(i)?.toSource(at) ?: 0L))
     }
 
     DisposableEffect(player) { onDispose { player.release() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        player.pause(); music.pause(); extraAudioPlayers.forEach { it.pause() }
+    }
     LaunchedEffect(clips) {
         player.setMediaItems(clips.map {
             MediaItem.Builder().setUri(it.uri).setClippingConfiguration(
@@ -268,12 +295,19 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                                 })
                         }
                     }
-                    Track(if (project.music == null) "+ Tambahkan audio" else "♪ Musik latar (ketuk untuk hapus)",
-                        width(total)) {
-                        player.pause()
-                        if (project.music == null) musicPicker.launch(arrayOf("audio/*"))
-                        else change(project.copy(music = null))
+                    if (project.music == null) {
+                        Track("+ Musik latar", width(total)) { player.pause(); musicPicker.launch(arrayOf("audio/*")) }
+                    } else {
+                        Track("♪ Musik latar (ketuk untuk hapus)", width(total)) {
+                            player.pause(); change(project.copy(music = null))
+                        }
                     }
+                    project.audioTracks.forEachIndexed { index, track ->
+                        Track("♫ Audio ${index + 1} · ${(track.volume * 100).toInt()}% (ketuk untuk atur)", width(total)) {
+                            player.pause(); editingAudioTrack = index
+                        }
+                    }
+                    Track("+ Tambahkan track audio", width(total)) { player.pause(); audioTrackPicker.launch(arrayOf("audio/*")) }
                     if (project.texts.isEmpty()) Track("+ Tambahkan teks", width(total)) { addingText = true }
                     Column(Modifier.width(width(maxOf(total, project.texts.maxOfOrNull { it.endMs } ?: 0L))).heightIn(max = 80.dp)
                         .verticalScroll(rememberScrollState()),
@@ -320,6 +354,40 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             Tool("＋", "Zoom", true) { zoom = (zoom * 1.5f).coerceAtMost(300f) }
             Tool("－", "Zoom", true) { zoom = (zoom / 1.5f).coerceAtLeast(8f) }
         }
+    }
+
+    if (editingAudioTrack in project.audioTracks.indices) {
+        val index = editingAudioTrack
+        val track = project.audioTracks[index]
+        var volume by remember(index, track.volume) { mutableFloatStateOf(track.volume) }
+        AlertDialog(
+            onDismissRequest = { editingAudioTrack = -1 },
+            title = { Text("Audio ${index + 1}") },
+            text = {
+                Column {
+                    Text("Volume ${(volume * 100).toInt()}%")
+                    Slider(value = volume, onValueChange = { volume = it }, valueRange = 0f..2f)
+                    Text("0% = senyap · 100% = normal · 200% = diperkuat")
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    change(project.copy(audioTracks = project.audioTracks.mapIndexed { i, old ->
+                        if (i == index) old.copy(volume = volume) else old
+                    }))
+                    editingAudioTrack = -1
+                }) { Text("Simpan") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton({
+                        change(project.copy(audioTracks = project.audioTracks.filterIndexed { i, _ -> i != index }))
+                        editingAudioTrack = -1
+                    }) { Text("Hapus") }
+                    TextButton({ editingAudioTrack = -1 }) { Text("Batal") }
+                }
+            }
+        )
     }
 
     if (addingText) {

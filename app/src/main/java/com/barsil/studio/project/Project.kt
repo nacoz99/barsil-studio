@@ -6,6 +6,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+/** Audio tambahan yang berjalan bersamaan dengan video utama. */
+data class AudioLayer(val uri: String, val volume: Float = 1f)
+
 /** Teks di atas video. x/y = titik tengah, -1..1 (x ke kanan, y ke atas). */
 data class TextLayer(val text: String, val startMs: Long, val endMs: Long, val x: Float = 0f, val y: Float = -0.7f,
     val font: String = "")
@@ -15,7 +18,8 @@ data class Project(
     val width: Int, val height: Int, val editedAt: Long,
     val clips: List<Clip> = emptyList(),
     val texts: List<TextLayer> = emptyList(),
-    val music: String? = null
+    val music: String? = null,
+    val audioTracks: List<AudioLayer> = emptyList()
 ) {
     val resolution get() = if (width > 0 && height > 0) "${width}×$height" else "Resolusi tidak diketahui"
 }
@@ -34,6 +38,10 @@ class ProjectStore(context: Context) {
             optDouble("x", 0.0).toFloat(), optDouble("y", 0.7 * (1 - optInt("pos", 2))).toFloat(), optString("font")) }
     }
 
+    private fun readAudioTracks(a: JSONArray?): List<AudioLayer> = List(a?.length() ?: 0) { i ->
+        a!!.getJSONObject(i).run { AudioLayer(getString("uri"), optDouble("volume", 1.0).toFloat()) }
+    }
+
     fun load(): List<Project> {
         if (!file.baseFile.exists()) return emptyList()
         return runCatching {
@@ -42,7 +50,8 @@ class ProjectStore(context: Context) {
                 a.getJSONObject(i).run {
                     Project(getString("id"), getString("name"), getString("uri"), getBoolean("video"),
                         getInt("w"), getInt("h"), getLong("editedAt"), readClips(optJSONArray("clips")),
-                        readTexts(optJSONArray("texts")), optString("music").ifEmpty { null })
+                        readTexts(optJSONArray("texts")), optString("music").ifEmpty { null },
+                        readAudioTracks(optJSONArray("audioTracks")))
                 }
             }
         }.getOrElse {
@@ -57,7 +66,8 @@ class ProjectStore(context: Context) {
         projects.forEach {
             val texts = JSONArray(it.texts.map { t -> JSONObject().put("text", t.text)
                 .put("start", t.startMs).put("end", t.endMs).put("x", t.x.toDouble()).put("y", t.y.toDouble()).put("font", t.font) })
-            a.put(JSONObject().put("texts", texts).putOpt("music", it.music).put("id", it.id).put("name", it.name).put("uri", it.uri)
+            val audioTracks = JSONArray(it.audioTracks.map { track -> JSONObject().put("uri", track.uri).put("volume", track.volume.toDouble()) })
+            a.put(JSONObject().put("audioTracks", audioTracks).put("texts", texts).putOpt("music", it.music).put("id", it.id).put("name", it.name).put("uri", it.uri)
                 .put("video", it.isVideo).put("w", it.width).put("h", it.height).put("editedAt", it.editedAt)
                 .put("clips", JSONArray(it.clips.map { c -> JSONObject().put("uri", c.uri)
                     .put("source", c.sourceMs).put("start", c.startMs).put("end", c.endMs)
