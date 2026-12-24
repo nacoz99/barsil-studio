@@ -1,5 +1,6 @@
 package com.barsil.studio.ui
 
+import androidx.compose.ui.draw.clip
 import android.graphics.Bitmap
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.IntOffset
@@ -186,6 +187,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             TextButton(onBack) { Text("✕", fontSize = 22.sp) }
             Spacer(Modifier.weight(1f))
             Button({ export() }, enabled = clips.isNotEmpty(),
+                shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) { Text("Ekspor") }
         }
 
@@ -398,8 +400,8 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
     }
 }
 
-private val Accent = Color(0xFFFFB300)
-private val Panel = Color(0xFF141414)
+private val Accent = Color(0xFFFFD60A)
+private val Panel = Color(0xFF0C0D0F)
 
 /** Teks di pratinjau; bisa digeser ke mana saja. */
 @Composable
@@ -451,7 +453,7 @@ private fun TextBlock(layer: TextLayer, total: Long, pxPerMs: Float, zoom: Float
 
     Box(Modifier.offset(x = (draft.startMs / 1000f * zoom).dp)
         .width(((draft.endMs - draft.startMs) / 1000f * zoom).dp).height(36.dp)
-        .background(Color(0xFF7A4E00)).drag(0).clickable(onClick = onClick)) {
+        .clip(RoundedCornerShape(8.dp)).background(Color(0xFFA855F7)).drag(0).clickable(onClick = onClick)) {
         Text(draft.text, Modifier.align(Alignment.CenterStart).padding(horizontal = 18.dp), fontSize = 12.sp, maxLines = 1)
         Box(Modifier.align(Alignment.CenterStart).width(14.dp).fillMaxHeight().background(Accent).drag(-1))
         Box(Modifier.align(Alignment.CenterEnd).width(14.dp).fillMaxHeight().background(Accent).drag(1))
@@ -470,9 +472,10 @@ private fun Tool(icon: String, label: String, enabled: Boolean, onClick: () -> U
 
 @Composable
 private fun Track(label: String, width: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
-    Box(Modifier.width(width.coerceAtLeast(240.dp)).height(32.dp).background(Color(0xFF262626)).clickable(onClick = onClick),
+    Box(Modifier.width(width.coerceAtLeast(240.dp)).height(32.dp).padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp))
+        .background(if ("♪" in label) Color(0xFFEF4650) else Color(0xFF232529)).clickable(onClick = onClick),
         contentAlignment = Alignment.CenterStart) {
-        Text(label, Modifier.padding(horizontal = 8.dp), fontSize = 12.sp, color = Color.Gray)
+        Text(label, Modifier.padding(horizontal = 8.dp), fontSize = 12.sp, color = if ("♪" in label) Color.White else Color.Gray)
     }
 }
 

@@ -30,9 +30,9 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-val Navy = Color(0xFF0B1B33)
-val NavyCard = Color(0xFF142B4D)
-val Gold = Color(0xFFFFB300)
+val Navy = Color(0xFF0C0D0F)
+val NavyCard = Color(0xFF1C1E22)
+val Gold = Color(0xFFFFD60A)
 
 private val tabs = listOf("✂" to "Edit", "▦" to "Template", "⚒" to "Alat", "▤" to "Pustaka", "☺" to "Saya")
 
@@ -144,19 +144,20 @@ fun HomeScreen(
 
 @Composable
 private fun Hero() {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-        .background(Brush.linearGradient(listOf(NavyCard, Color(0xFF5A4310)))).padding(24.dp)) {
-        Text("BARSiL STUDIO", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Gold)
-        Text("Potong, beri teks, dan bagikan ceritamu.", color = Color.White)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+        .background(Brush.verticalGradient(listOf(Color(0xFF17454A), Navy))).padding(start = 20.dp, top = 56.dp, bottom = 8.dp, end = 20.dp)) {
+        Text("BARSiL STUDIO", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Gold)
+        Text("Ayo mulai", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White)
     }
 }
 
 @Composable
 private fun BigCard(icon: String, label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val color = if (primary) Navy else Color.White
-    Column(modifier.height(120.dp).clip(RoundedCornerShape(20.dp)).background(if (primary) Gold else NavyCard)
+    val color = if (primary) Color(0xFF101208) else Color.White
+    val fill = if (primary) listOf(Color(0xFFC8F08F), Color(0xFFFFE072), Color(0xFFFFB25C)) else listOf(NavyCard, NavyCard)
+    Column(modifier.height(112.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(fill))
         .clickable(onClick = onClick), Arrangement.Center, Alignment.CenterHorizontally) {
-        Text(icon, fontSize = 32.sp, color = color)
+        Text(icon, fontSize = 30.sp, color = color)
         Text(label, fontWeight = FontWeight.Bold, color = color)
     }
 }
