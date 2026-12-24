@@ -38,7 +38,7 @@ private suspend fun latestCode() = withContext(Dispatchers.IO) {
 
 /** Baris versi + tombol cek pembaruan. Juga memeriksa otomatis setiap aplikasi dibuka. */
 @Composable
-fun UpdateBar() {
+fun UpdateBar(showRow: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var available by remember { mutableStateOf(false) }
@@ -68,7 +68,7 @@ fun UpdateBar() {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { check(manual = false) }
 
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (showRow) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Versi ${installed(context).versionName}", Modifier.weight(1f), fontSize = 12.sp, color = Color.Gray)
         TextButton({ check(manual = true) }, enabled = !checking) {
             Text(if (checking) "Memeriksa..." else "Cek pembaruan")
