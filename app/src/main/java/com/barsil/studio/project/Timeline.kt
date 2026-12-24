@@ -45,3 +45,12 @@ fun List<Clip>.trimEnd(positionMs: Long): List<Clip> {
     if (at < MIN_CLIP_MS || at >= c.lengthMs) return this
     return replace(i, c.copy(endMs = c.startMs + c.toSource(at)))
 }
+
+/** Pindahkan satu klip ke indeks tujuan tanpa mengubah data trim/kecepatan klip. */
+fun List<Clip>.move(from: Int, to: Int): List<Clip> {
+    if (from !in indices || to !in indices || from == to) return this
+    val result = toMutableList()
+    val item = result.removeAt(from)
+    result.add(to, item)
+    return result
+}

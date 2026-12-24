@@ -248,58 +248,51 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         }
         val active = clips.locate(position).first
         fun width(ms: Long) = (ms / 1000f * zoom).dp
-        val textLaneCount = maxOf(1, project.texts.size)
-        val timelineHeight = (56 + 32 + textLaneCount * 36 + (textLaneCount + 1) * 8 + 16).dp
-        BoxWithConstraints(Modifier.fillMaxWidth().height(timelineHeight)) {
-            val half = (maxWidth - 76.dp).coerceAtLeast(0.dp) / 2
-            Row(Modifier.fillMaxSize().padding(vertical = 8.dp)) {
-                // Header jalur dibuat tetap; hanya area klip yang ikut bergeser horizontal.
-                Column(Modifier.width(76.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LaneLabel("VIDEO", Modifier.height(56.dp), Color(0xFF30343B))
-                    LaneLabel("AUDIO", Modifier.height(32.dp), Color(0xFF5B2830))
-                    if (project.texts.isEmpty()) {
-                        LaneLabel("TEKS", Modifier.height(36.dp).clickable { addingText = true }, Color(0xFF452B5C))
-                    } else {
-                        project.texts.forEachIndexed { i, _ ->
-                            LaneLabel("TEKS ${i + 1}", Modifier.height(36.dp), Color(0xFF452B5C))
+        BoxWithConstraints(Modifier.fillMaxWidth().height(160.dp)) {
+            val half = maxWidth / 2
+            Row(Modifier.horizontalScroll(scroll).padding(vertical = 8.dp)) {
+                Spacer(Modifier.width(half))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.height(56.dp)) {
+                        clips.forEachIndexed { i, c ->
+                            ClipStrip(c, width(c.lengthMs), i == active,
+                                onDragStart = { player.pause() },
+                                onDrop = { deltaPx ->
+                                    val originCenter = clips.startOf(i) * pxPerMs + c.lengthMs * pxPerMs / 2f
+                                    val targetCenter = (originCenter + deltaPx).coerceIn(0f, total * pxPerMs)
+                                    val target = clips.indices.minByOrNull { index ->
+                                        val center = clips.startOf(index) * pxPerMs + clips[index].lengthMs * pxPerMs / 2f
+                                        kotlin.math.abs(center - targetCenter)
+                                    } ?: i
+                                    if (target != i) edit(clips.move(i, target))
+                                })
+                        }
+                    }
+                    Track(if (project.music == null) "+ Tambahkan audio" else "♪ Musik latar (ketuk untuk hapus)",
+                        width(total)) {
+                        player.pause()
+                        if (project.music == null) musicPicker.launch(arrayOf("audio/*"))
+                        else change(project.copy(music = null))
+                    }
+                    if (project.texts.isEmpty()) Track("+ Tambahkan teks", width(total)) { addingText = true }
+                    Column(Modifier.width(width(maxOf(total, project.texts.maxOfOrNull { it.endMs } ?: 0L))).heightIn(max = 80.dp)
+                        .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        project.texts.forEachIndexed { i, t ->
+                            key(i) {
+                                TextBlock(t, total, pxPerMs, zoom,
+                                    onClick = { player.pause(); removingText = t },
+                                    onGrab = { player.pause() }) { replaceText(i, it) }
+                            }
                         }
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    Row(Modifier.horizontalScroll(scroll)) {
-                        Spacer(Modifier.width(half))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.height(56.dp)) {
-                                clips.forEachIndexed { i, c -> ClipStrip(c, width(c.lengthMs), i == active) }
-                            }
-                            Track(if (project.music == null) "+ Tambahkan audio" else "♪ Musik latar (ketuk untuk hapus)",
-                                width(total)) {
-                                player.pause()
-                                if (project.music == null) musicPicker.launch(arrayOf("audio/*"))
-                                else change(project.copy(music = null))
-                            }
-                            if (project.texts.isEmpty()) {
-                                Track("+ Tambahkan teks", width(total)) { addingText = true }
-                            } else {
-                                project.texts.forEachIndexed { i, t ->
-                                    key(i) {
-                                        Box(Modifier.height(36.dp).width(width(maxOf(total, t.endMs)))) {
-                                            TextBlock(t, total, pxPerMs, zoom,
-                                                onClick = { player.pause(); removingText = t },
-                                                onGrab = { player.pause() }) { replaceText(i, it) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.width(half))
-                    }
-                    Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color.White))
-                    Button({ picker.launch(arrayOf("video/*")) },
-                        Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp).size(44.dp),
-                        shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(0.dp)) { Text("+", fontSize = 22.sp) }
-                }
+                Spacer(Modifier.width(half))
             }
+            Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color.White))
+            Button({ picker.launch(arrayOf("video/*")) },
+                Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 8.dp).size(48.dp),
+                shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(0.dp)) { Text("+", fontSize = 24.sp) }
         }
 
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
@@ -490,14 +483,6 @@ private fun Tool(icon: String, label: String, enabled: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun LaneLabel(label: String, modifier: Modifier = Modifier, color: Color) {
-    Box(modifier.padding(end = 6.dp).clip(RoundedCornerShape(7.dp)).background(color),
-        contentAlignment = Alignment.Center) {
-        Text(label, color = Color.White, fontSize = 9.sp, maxLines = 1)
-    }
-}
-
-@Composable
 private fun Track(label: String, width: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     Box(Modifier.width(width.coerceAtLeast(240.dp)).height(32.dp).padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp))
         .background(if ("♪" in label) Color(0xFFEF4650) else Color(0xFF232529)).clickable(onClick = onClick),
@@ -507,8 +492,15 @@ private fun Track(label: String, width: androidx.compose.ui.unit.Dp, onClick: ()
 }
 
 @Composable
-private fun ClipStrip(clip: Clip, width: androidx.compose.ui.unit.Dp, active: Boolean) {
+private fun ClipStrip(
+    clip: Clip,
+    width: androidx.compose.ui.unit.Dp,
+    active: Boolean,
+    onDragStart: () -> Unit,
+    onDrop: (Float) -> Unit
+) {
     val context = LocalContext.current
+    var dragOffset by remember(clip) { mutableFloatStateOf(0f) }
     val count = (width.value / 56).toInt().coerceIn(1, 20)
     val frames by produceState(emptyList<Bitmap?>(), clip, count) {
         value = withContext(Dispatchers.IO) {
@@ -522,7 +514,23 @@ private fun ClipStrip(clip: Clip, width: androidx.compose.ui.unit.Dp, active: Bo
             } catch (e: Exception) { emptyList() } finally { r.release() }
         }
     }
-    Row(Modifier.width(width).fillMaxHeight().background(Color(0xFF2C2C2E))
+    Row(Modifier.width(width).fillMaxHeight()
+        .graphicsLayer { translationX = dragOffset; scaleY = if (dragOffset != 0f) 1.06f else 1f }
+        .pointerInput(clip) {
+            detectDragGestures(
+                onDragStart = { dragOffset = 0f; onDragStart() },
+                onDragEnd = {
+                    val delta = dragOffset
+                    dragOffset = 0f
+                    if (kotlin.math.abs(delta) > 12f) onDrop(delta)
+                },
+                onDragCancel = { dragOffset = 0f }
+            ) { change, amount ->
+                change.consume()
+                dragOffset += amount.x
+            }
+        }
+        .background(Color(0xFF2C2C2E))
         .border(if (active) 2.dp else 1.dp, if (active) Color.White else Color.Black)) {
         frames.forEach { f ->
             Box(Modifier.weight(1f).fillMaxHeight()) {

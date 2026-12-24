@@ -25,4 +25,18 @@ class TimelineTest {
         assertEquals(com.barsil.studio.project.Transition.NONE, listOf(c).split(1000)[1].transition)
     }
     @Test fun locate() = assertEquals(1 to 500L, clips.locate(4500))
+
+    @Test fun pindahKlipMempertahankanProperti() {
+        val original = listOf(Clip("a", 4000, startMs = 500, endMs = 3500, speed = 2f), Clip("b", 2000))
+        val moved = original.move(0, 1)
+        assertEquals(listOf("b", "a"), moved.map { it.uri })
+        assertEquals(2f, moved[1].speed)
+        assertEquals(500L, moved[1].startMs)
+        assertEquals(original, moved.move(1, 0))
+    }
+
+    @Test fun pindahKlipDenganIndeksTidakValidTidakMengubahDaftar() {
+        assertEquals(clips, clips.move(-1, 1))
+        assertEquals(clips, clips.move(0, 5))
+    }
 }
