@@ -6,11 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** Teks di atas video. position: 0 atas, 1 tengah, 2 bawah. */
-data class TextLayer(val text: String, val startMs: Long, val endMs: Long, val position: Int = 2) {
-    /** Posisi vertikal dalam koordinat -1 (bawah) sampai 1 (atas). */
-    val y get() = 0.7f * (1 - position)
-}
+/** Teks di atas video. x/y = titik tengah, -1..1 (x ke kanan, y ke atas). */
+data class TextLayer(val text: String, val startMs: Long, val endMs: Long, val x: Float = 0f, val y: Float = -0.7f)
 
 data class Project(
     val id: String, val name: String, val uri: String, val isVideo: Boolean,
@@ -32,7 +29,8 @@ class ProjectStore(context: Context) {
     }
 
     private fun readTexts(a: JSONArray?): List<TextLayer> = List(a?.length() ?: 0) { i ->
-        a!!.getJSONObject(i).run { TextLayer(getString("text"), getLong("start"), getLong("end"), getInt("pos")) }
+        a!!.getJSONObject(i).run { TextLayer(getString("text"), getLong("start"), getLong("end"),
+            optDouble("x", 0.0).toFloat(), optDouble("y", 0.7 * (1 - optInt("pos", 2))).toFloat()) }
     }
 
     fun load(): List<Project> {
@@ -57,7 +55,7 @@ class ProjectStore(context: Context) {
         val a = JSONArray()
         projects.forEach {
             val texts = JSONArray(it.texts.map { t -> JSONObject().put("text", t.text)
-                .put("start", t.startMs).put("end", t.endMs).put("pos", t.position) })
+                .put("start", t.startMs).put("end", t.endMs).put("x", t.x.toDouble()).put("y", t.y.toDouble()) })
             a.put(JSONObject().put("texts", texts).putOpt("music", it.music).put("id", it.id).put("name", it.name).put("uri", it.uri)
                 .put("video", it.isVideo).put("w", it.width).put("h", it.height).put("editedAt", it.editedAt)
                 .put("clips", JSONArray(it.clips.map { c -> JSONObject().put("uri", c.uri)

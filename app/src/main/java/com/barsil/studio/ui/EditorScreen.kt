@@ -1,6 +1,12 @@
 package com.barsil.studio.ui
 
 import android.graphics.Bitmap
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import com.barsil.studio.project.poseAt
@@ -94,6 +100,8 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         clips = new
         onChange(project.copy(clips = new, editedAt = System.currentTimeMillis()))
     }
+    fun replaceText(index: Int, new: TextLayer) =
+        change(project.copy(texts = project.texts.mapIndexed { i, old -> if (i == index) new else old }))
     var addingText by remember { mutableStateOf(false) }
     var choosingTransition by remember { mutableStateOf(false) }
     var removingText by remember { mutableStateOf<TextLayer?>(null) }
@@ -199,9 +207,12 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                 if (pose.light < 1f) Box(Modifier.fillMaxSize()
                     .background(Color(0xFF000000 or pose.color.toLong()).copy(alpha = 1 - pose.light)))
                 val textSize = with(LocalDensity.current) { (maxWidth * 0.07f).toSp() }
-                project.texts.filter { position >= it.startMs && position < it.endMs }.forEach {
-                    Text(it.text, Modifier.align(BiasAlignment(0f, -it.y)), color = Color.White,
-                        fontSize = textSize, textAlign = TextAlign.Center)
+                val w = constraints.maxWidth.toFloat()
+                val h = constraints.maxHeight.toFloat()
+                project.texts.forEachIndexed { i, t ->
+                    if (position >= t.startMs && position < t.endMs) key(i) {
+                        PreviewText(t, w, h, textSize, onGrab = { player.pause() }) { replaceText(i, it) }
+                    }
                 }
             }
         }
@@ -249,13 +260,15 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                         if (project.music == null) musicPicker.launch(arrayOf("audio/*"))
                         else change(project.copy(music = null))
                     }
-                    Box(Modifier.width(width(total)).height(32.dp)) {
-                        if (project.texts.isEmpty()) Track("+ Tambahkan teks", width(total)) { addingText = true }
-                        project.texts.forEach { t ->
-                            Box(Modifier.offset(x = width(t.startMs)).width(width(t.endMs - t.startMs))
-                                .fillMaxHeight().background(Color(0xFF7A4E00))
-                                .clickable { player.pause(); removingText = t }) {
-                                Text(t.text, Modifier.padding(6.dp), fontSize = 12.sp, maxLines = 1)
+                    if (project.texts.isEmpty()) Track("+ Tambahkan teks", width(total)) { addingText = true }
+                    Column(Modifier.width(width(maxOf(total, project.texts.maxOfOrNull { it.endMs } ?: 0L))).heightIn(max = 80.dp)
+                        .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        project.texts.forEachIndexed { i, t ->
+                            key(i) {
+                                TextBlock(t, total, pxPerMs, zoom,
+                                    onClick = { player.pause(); removingText = t },
+                                    onGrab = { player.pause() }) { replaceText(i, it) }
                             }
                         }
                     }
@@ -308,12 +321,12 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                             TextButton({ place = i }) { Text(if (place == i) "● $label" else label) }
                         }
                     }
-                    Text("Tampil 3 detik mulai dari garis putih", fontSize = 12.sp)
+                    Text("Geser teks untuk memindahkan, tarik ujung bloknya untuk memanjangkan", fontSize = 12.sp)
                 }
             },
             confirmButton = {
                 TextButton({
-                    change(project.copy(texts = project.texts + TextLayer(input.trim(), position, position + 3000, place)))
+                    change(project.copy(texts = project.texts + TextLayer(input.trim(), position, position + 3000, y = 0.7f * (1 - place))))
                     addingText = false
                 }, enabled = input.isNotBlank()) { Text("Tambah") }
             },
@@ -367,6 +380,62 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
 
 private val Accent = Color(0xFFFFB300)
 private val Panel = Color(0xFF141414)
+
+/** Teks di pratinjau; bisa digeser ke mana saja. */
+@Composable
+private fun BoxScope.PreviewText(layer: TextLayer, width: Float, height: Float, size: TextUnit,
+    onGrab: () -> Unit, onMove: (TextLayer) -> Unit) {
+    var draft by remember(layer) { mutableStateOf(layer) }
+    val grab by rememberUpdatedState(onGrab)
+    val move by rememberUpdatedState(onMove)
+    Text(draft.text, Modifier.align(Alignment.Center)
+        .offset { IntOffset((draft.x * width / 2).toInt(), (-draft.y * height / 2).toInt()) }
+        .pointerInput(layer, width, height) {
+            detectDragGestures(onDragStart = { grab() }, onDragEnd = { move(draft) },
+                onDragCancel = { draft = layer }) { change, amount ->
+                change.consume()
+                draft = draft.copy(x = (draft.x + amount.x * 2 / width).coerceIn(-1f, 1f),
+                    y = (draft.y - amount.y * 2 / height).coerceIn(-1f, 1f))
+            }
+        }, color = Color.White, fontSize = size, textAlign = TextAlign.Center)
+}
+
+/** Blok teks di timeline: geser tengahnya untuk pindah waktu, tarik ujungnya untuk ubah durasi. */
+@Composable
+private fun TextBlock(layer: TextLayer, total: Long, pxPerMs: Float, zoom: Float,
+    onClick: () -> Unit, onGrab: () -> Unit, onChange: (TextLayer) -> Unit) {
+    var draft by remember(layer) { mutableStateOf(layer) }
+    val grab by rememberUpdatedState(onGrab)
+    val commit by rememberUpdatedState(onChange)
+    val limit = maxOf(total, layer.endMs)
+
+    // edge: -1 ujung kiri, 0 seluruh blok, 1 ujung kanan
+    fun Modifier.drag(edge: Int) = pointerInput(layer, pxPerMs, limit, edge) {
+        var moved = 0f
+        detectHorizontalDragGestures(onDragStart = { moved = 0f; grab() }, onDragEnd = { commit(draft) },
+            onDragCancel = { draft = layer }) { change, amount ->
+            change.consume()
+            moved += amount
+            val delta = (moved / pxPerMs).toLong()
+            draft = when (edge) {
+                -1 -> layer.copy(startMs = (layer.startMs + delta).coerceIn(0, maxOf(0, layer.endMs - 500)))
+                1 -> layer.copy(endMs = (layer.endMs + delta).coerceIn(minOf(limit, layer.startMs + 500), limit))
+                else -> {
+                    val shift = delta.coerceIn(-layer.startMs, limit - layer.endMs)
+                    layer.copy(startMs = layer.startMs + shift, endMs = layer.endMs + shift)
+                }
+            }
+        }
+    }
+
+    Box(Modifier.offset(x = (draft.startMs / 1000f * zoom).dp)
+        .width(((draft.endMs - draft.startMs) / 1000f * zoom).dp).height(36.dp)
+        .background(Color(0xFF7A4E00)).drag(0).clickable(onClick = onClick)) {
+        Text(draft.text, Modifier.align(Alignment.CenterStart).padding(horizontal = 18.dp), fontSize = 12.sp, maxLines = 1)
+        Box(Modifier.align(Alignment.CenterStart).width(14.dp).fillMaxHeight().background(Accent).drag(-1))
+        Box(Modifier.align(Alignment.CenterEnd).width(14.dp).fillMaxHeight().background(Accent).drag(1))
+    }
+}
 
 @Composable
 private fun Tool(icon: String, label: String, enabled: Boolean, onClick: () -> Unit) {

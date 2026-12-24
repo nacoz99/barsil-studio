@@ -171,7 +171,7 @@ class VideoExport(
             if (firstUs == C.TIME_UNSET) firstUs = presentationTimeUs
             val at = clipStartMs + ((presentationTimeUs - firstUs) / 1000 / speed).toLong()
             return OverlaySettings.Builder()
-                .setBackgroundFrameAnchor(0f, layer.y)
+                .setBackgroundFrameAnchor(layer.x, layer.y)
                 .setAlphaScale(if (at >= layer.startMs && at < layer.endMs) 1f else 0f)
                 .build()
         }
