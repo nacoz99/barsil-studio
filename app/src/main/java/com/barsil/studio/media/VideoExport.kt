@@ -2,6 +2,7 @@ package com.barsil.studio.media
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Matrix
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.AbsoluteSizeSpan
@@ -19,7 +20,9 @@ import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SpeedChangingAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
+import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.TextOverlay
@@ -34,6 +37,9 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.barsil.studio.project.Clip
+import com.barsil.studio.project.Pose
+import com.barsil.studio.project.Transition
+import com.barsil.studio.project.poseAt
 import com.barsil.studio.project.Project
 import com.barsil.studio.project.TextLayer
 import java.io.File
@@ -71,7 +77,7 @@ class VideoExport(
             outWidth, (h * scale).toInt() / 2 * 2, Presentation.LAYOUT_SCALE_TO_FIT)
         var clipStart = 0L
 
-        val items = clips.map { c ->
+        val items = clips.mapIndexed { index, c ->
             val media = MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
                     .setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
@@ -88,6 +94,12 @@ class VideoExport(
             val start = clipStart
             val end = start + c.lengthMs
             clipStart = end
+            val next = clips.getOrNull(index + 1)?.transition ?: Transition.NONE
+            if ((index > 0 && c.transition != Transition.NONE) || next != Transition.NONE) {
+                val aspect = outWidth.toFloat() / ((h * scale).toInt() / 2 * 2)
+                video += motion(index, c.speed, aspect)
+                video += fade(index, c.speed)
+            }
             val overlays: List<TextureOverlay> = project.texts
                 .filter { it.startMs < end && it.endMs > start }
                 .map { overlay(it, start, c.speed, outWidth) }
@@ -105,6 +117,44 @@ class VideoExport(
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
         transformer.start(composition, output.absolutePath)
+    }
+
+    /** Mengubah waktu frame menjadi pose transisi, dihitung dari frame pertama klip. */
+    private fun poses(index: Int, speed: Float): (Long) -> Pose {
+        var firstUs = C.TIME_UNSET
+        return { timeUs ->
+            if (firstUs == C.TIME_UNSET) firstUs = timeUs
+            clips.poseAt(index, ((timeUs - firstUs) / 1000 / speed).toLong())
+        }
+    }
+
+    private fun motion(index: Int, speed: Float, aspect: Float): MatrixTransformation {
+        val pose = poses(index, speed)
+        return MatrixTransformation { timeUs ->
+            val p = pose(timeUs)
+            Matrix().apply {
+                // Koordinat -1..1 dengan sumbu y ke atas
+                postScale(p.sx.coerceAtLeast(0.02f) * aspect, p.sy.coerceAtLeast(0.02f))
+                postRotate(-p.rotation)
+                postScale(1f / aspect, 1f)
+                postTranslate(2 * p.dx, -2 * p.dy)
+            }
+        }
+    }
+
+    private fun fade(index: Int, speed: Float): RgbMatrix {
+        val pose = poses(index, speed)
+        return RgbMatrix { timeUs, _ ->
+            val p = pose(timeUs)
+            val rest = 1 - p.light
+            // Matriks 4x4 (column-major): kalikan terang, lalu tambahkan warna transisi
+            floatArrayOf(
+                p.light, 0f, 0f, 0f,
+                0f, p.light, 0f, 0f,
+                0f, 0f, p.light, 0f,
+                rest * (p.color shr 16 and 255) / 255f, rest * (p.color shr 8 and 255) / 255f,
+                rest * (p.color and 255) / 255f, 1f)
+        }
     }
 
     private fun overlay(layer: TextLayer, clipStartMs: Long, speed: Float, width: Int) = object : TextOverlay() {

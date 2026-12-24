@@ -1,6 +1,16 @@
 package com.barsil.studio.ui
 
 import android.graphics.Bitmap
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.channels.Channel
+import com.barsil.studio.project.poseAt
+import com.barsil.studio.project.Transition
+import com.barsil.studio.R
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import android.view.LayoutInflater
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.BiasAlignment
@@ -85,6 +95,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         onChange(project.copy(clips = new, editedAt = System.currentTimeMillis()))
     }
     var addingText by remember { mutableStateOf(false) }
+    var choosingTransition by remember { mutableStateOf(false) }
     var removingText by remember { mutableStateOf<TextLayer?>(null) }
 
     // Musik latar untuk preview, mengikuti posisi video
@@ -114,11 +125,21 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         }
         player.pause(); undo = (undo + listOf(clips)).takeLast(50); redo = emptyList(); save(new)
     }
+    val seeks = remember(player) { Channel<Pair<Int, Long>>(Channel.CONFLATED) }
+    LaunchedEffect(player) {
+        for ((index, at) in seeks) {
+            player.seekTo(index, at)
+            // Tunggu frame-nya tampil sebelum seek berikutnya
+            withTimeoutOrNull(700) { while (player.playbackState == Player.STATE_BUFFERING) delay(8) }
+            delay(16)
+        }
+    }
+
     fun seek(ms: Long) {
         position = ms.coerceIn(0, clips.sumOf { it.lengthMs })
         val (i, at) = clips.locate(position)
         applyClip(i)
-        player.seekTo(i, clips.getOrNull(i)?.toSource(at) ?: 0)
+        seeks.trySend(i to (clips.getOrNull(i)?.toSource(at) ?: 0L))
     }
 
     DisposableEffect(player) { onDispose { player.release() } }
@@ -162,13 +183,25 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
 
         val ratio = if (project.width > 0 && project.height > 0) project.width.toFloat() / project.height else 9f / 16f
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            BoxWithConstraints(Modifier.aspectRatio(ratio)) {
-                AndroidView({ PlayerView(it).apply { this.player = player; useController = false } },
-                    Modifier.fillMaxSize())
-                val size = with(LocalDensity.current) { (maxWidth * 0.07f).toSp() }
+            BoxWithConstraints(Modifier.aspectRatio(ratio).clipToBounds()) {
+                val (index, local) = clips.locate(position)
+                val pose = clips.poseAt(index, local)
+                AndroidView({ context ->
+                    (LayoutInflater.from(context).inflate(R.layout.preview, null) as PlayerView)
+                        .apply { this.player = player }
+                }, Modifier.fillMaxSize().graphicsLayer {
+                    translationX = pose.dx * size.width
+                    translationY = pose.dy * size.height
+                    scaleX = pose.sx
+                    scaleY = pose.sy
+                    rotationZ = pose.rotation
+                })
+                if (pose.light < 1f) Box(Modifier.fillMaxSize()
+                    .background(Color(0xFF000000 or pose.color.toLong()).copy(alpha = 1 - pose.light)))
+                val textSize = with(LocalDensity.current) { (maxWidth * 0.07f).toSp() }
                 project.texts.filter { position >= it.startMs && position < it.endMs }.forEach {
                     Text(it.text, Modifier.align(BiasAlignment(0f, -it.y)), color = Color.White,
-                        fontSize = size, textAlign = TextAlign.Center)
+                        fontSize = textSize, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -254,6 +287,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                     replace(c.copy(volume = volumes[(volumes.indexOf(c.volume) + 1) % volumes.size]))
                 }
             }
+            Tool("◇", "Transisi", clips.size > 1) { player.pause(); choosingTransition = true }
             Tool("⧉", "Duplikat", some) { edit(clips.take(active + 1) + clips.drop(active)) }
             Tool("🗑", "Hapus", clips.size > 1) { edit(clips.filterIndexed { i, _ -> i != active }) }
             Tool("＋", "Zoom", true) { zoom = (zoom * 1.5f).coerceAtMost(300f) }
@@ -284,6 +318,37 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                 }, enabled = input.isNotBlank()) { Text("Tambah") }
             },
             dismissButton = { TextButton({ addingText = false }) { Text("Batal") } })
+    }
+    if (choosingTransition && clips.size > 1) {
+        // Sambungan antar klip yang paling dekat dengan garis putih
+        val joint = (1 until clips.size).minBy { kotlin.math.abs(clips.startOf(it) - position) }
+        fun apply(new: List<Clip>) {
+            edit(new); choosingTransition = false
+            // Putar mulai sedikit sebelum sambungan agar langsung terlihat
+            position = (new.startOf(joint) - 700).coerceAtLeast(0)
+        }
+        var all by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { choosingTransition = false },
+            title = { Text("Transisi klip $joint → ${joint + 1}") },
+            text = {
+                Column {
+                    Row(Modifier.clickable { all = !all }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(all, { all = it })
+                        Text("Terapkan ke semua sambungan")
+                    }
+                    LazyColumn(Modifier.height(320.dp)) {
+                        items(Transition.entries) { t ->
+                            Text((if (clips[joint].transition == t) "● " else "") + t.label,
+                                Modifier.fillMaxWidth().clickable {
+                                    apply(clips.mapIndexed { i, c ->
+                                        if (i == joint || (all && i > 0)) c.copy(transition = t) else c
+                                    })
+                                }.padding(vertical = 12.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ choosingTransition = false }) { Text("Tutup") } })
     }
     removingText?.let { t ->
         AlertDialog(onDismissRequest = { removingText = null },

@@ -20,5 +20,9 @@ class TimelineTest {
         assertEquals(listOf(500L, 1500L), r.map { it.lengthMs })
         assertEquals(1000L, r[0].endMs)
     }
+    @Test fun transisi() {
+        val c = Clip("a", 2000, transition = com.barsil.studio.project.Transition.FADE_BLACK)
+        assertEquals(com.barsil.studio.project.Transition.NONE, listOf(c).split(1000)[1].transition)
+    }
     @Test fun locate() = assertEquals(1 to 500L, clips.locate(4500))
 }

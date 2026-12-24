@@ -27,7 +27,8 @@ class ProjectStore(context: Context) {
 
     private fun readClips(a: JSONArray?): List<Clip> = List(a?.length() ?: 0) { i ->
         a!!.getJSONObject(i).run { Clip(getString("uri"), getLong("source"), getLong("start"), getLong("end"),
-            optDouble("speed", 1.0).toFloat(), optDouble("volume", 1.0).toFloat()) }
+            optDouble("speed", 1.0).toFloat(), optDouble("volume", 1.0).toFloat(),
+            Transition.entries.find { it.name == optString("transition") } ?: Transition.NONE) }
     }
 
     private fun readTexts(a: JSONArray?): List<TextLayer> = List(a?.length() ?: 0) { i ->
@@ -61,7 +62,7 @@ class ProjectStore(context: Context) {
                 .put("video", it.isVideo).put("w", it.width).put("h", it.height).put("editedAt", it.editedAt)
                 .put("clips", JSONArray(it.clips.map { c -> JSONObject().put("uri", c.uri)
                     .put("source", c.sourceMs).put("start", c.startMs).put("end", c.endMs)
-                    .put("speed", c.speed.toDouble()).put("volume", c.volume.toDouble()) })))
+                    .put("speed", c.speed.toDouble()).put("volume", c.volume.toDouble()).put("transition", c.transition.name) })))
         }
         val out = file.startWrite()
         try {
