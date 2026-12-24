@@ -52,12 +52,16 @@ private fun App() {
             .onFailure { Toast.makeText(context, "Gagal mengimpor media", Toast.LENGTH_LONG).show() }
     }
     val current = projects.find { it.id == openId }
-    UpdatePrompt(visible = current == null)
     if (current == null) {
-        HomeScreen(projects,
-            onNew = { picker.launch(arrayOf("video/*", "image/*")) },
-            onOpen = { openId = it.id },
-            onDelete = { p -> update(projects.filter { it.id != p.id }) })
+        Column {
+            Box(Modifier.weight(1f)) {
+                HomeScreen(projects,
+                    onNew = { picker.launch(arrayOf("video/*", "image/*")) },
+                    onOpen = { openId = it.id },
+                    onDelete = { p -> update(projects.filter { it.id != p.id }) })
+            }
+            UpdateBar()
+        }
     } else {
         BackHandler { openId = null }
         if (current.isVideo) key(current.id) {

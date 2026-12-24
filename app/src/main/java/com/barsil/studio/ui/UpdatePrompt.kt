@@ -3,6 +3,14 @@ package com.barsil.studio.ui
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,26 +29,50 @@ private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection)
     connectTimeout = 10_000; readTimeout = 30_000; useCaches = false
 }
 
-private fun installedCode(context: Context) =
-    context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+private fun installed(context: Context) = context.packageManager.getPackageInfo(context.packageName, 0)
 
-/** Periksa rilis terbaru di GitHub, unduh, lalu buka pemasang Android. */
+private suspend fun latestCode() = withContext(Dispatchers.IO) {
+    runCatching { open("$LATEST/version.txt").inputStream.bufferedReader().use { it.readText().trim().toLong() } }
+        .getOrNull()
+}
+
+/** Baris versi + tombol cek pembaruan. Juga memeriksa otomatis setiap aplikasi dibuka. */
 @Composable
-fun UpdatePrompt(visible: Boolean) {
+fun UpdateBar() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var available by rememberSaveable { mutableStateOf(false) }
-    var checked by rememberSaveable { mutableStateOf(false) }
+    var available by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var dismissed by rememberSaveable { mutableLongStateOf(0L) }
+    var latest by remember { mutableLongStateOf(0L) }
     var progress by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(Unit) {
-        if (checked) return@LaunchedEffect
-        val latest = withContext(Dispatchers.IO) {
-            runCatching { open("$LATEST/version.txt").inputStream.bufferedReader().use { it.readText().trim().toLong() } }
-                .getOrNull()
+    fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+
+    fun check(manual: Boolean) {
+        if (checking || progress != null) return
+        checking = true
+        scope.launch {
+            val code = latestCode()
+            checking = false
+            if (code == null) {
+                if (manual) toast("Tidak bisa memeriksa pembaruan. Cek koneksi internet.")
+                return@launch
+            }
+            latest = code
+            val newer = code > installed(context).longVersionCode
+            available = newer && (manual || code != dismissed)
+            if (manual && !newer) toast("Sudah versi terbaru")
         }
-        available = latest != null && latest > installedCode(context)
-        checked = true
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { check(manual = false) }
+
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Versi ${installed(context).versionName}", Modifier.weight(1f), fontSize = 12.sp, color = Color.Gray)
+        TextButton({ check(manual = true) }, enabled = !checking) {
+            Text(if (checking) "Memeriksa..." else "Cek pembaruan")
+        }
     }
 
     fun update() {
@@ -79,10 +111,11 @@ fun UpdatePrompt(visible: Boolean) {
         }
     }
 
-    if (visible && available) AlertDialog(
-        onDismissRequest = { if (progress == null) available = false },
+    fun later() { dismissed = latest; available = false }
+    if (available) AlertDialog(
+        onDismissRequest = { if (progress == null) later() },
         title = { Text("Versi baru tersedia") },
         text = { Text(progress?.let { "Mengunduh $it%" } ?: "Perbarui sekarang? Proyek Anda tetap tersimpan.") },
         confirmButton = { TextButton({ update() }, enabled = progress == null) { Text("Perbarui") } },
-        dismissButton = { TextButton({ available = false }, enabled = progress == null) { Text("Nanti") } })
+        dismissButton = { TextButton({ later() }, enabled = progress == null) { Text("Nanti") } })
 }
