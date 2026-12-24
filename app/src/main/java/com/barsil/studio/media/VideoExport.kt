@@ -7,6 +7,7 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.TypefaceSpan
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -160,6 +161,7 @@ class VideoExport(
     private fun overlay(layer: TextLayer, clipStartMs: Long, speed: Float, width: Int) = object : TextOverlay() {
         private val content = SpannableString(layer.text).apply {
             setSpan(AbsoluteSizeSpan((width * 0.07f).toInt()), 0, length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+            setSpan(TypefaceSpan(typeface(context, layer.font)), 0, length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
             setSpan(ForegroundColorSpan(android.graphics.Color.WHITE), 0, length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
         }
         private var firstUs = C.TIME_UNSET

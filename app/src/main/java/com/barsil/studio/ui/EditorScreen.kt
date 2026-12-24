@@ -311,6 +311,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
     if (addingText) {
         var input by remember { mutableStateOf("") }
         var place by remember { mutableIntStateOf(2) }
+        var font by remember { mutableStateOf("") }
         AlertDialog(onDismissRequest = { addingText = false },
             title = { Text("Tambah teks") },
             text = {
@@ -321,12 +322,12 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                             TextButton({ place = i }) { Text(if (place == i) "● $label" else label) }
                         }
                     }
-                    Text("Geser teks untuk memindahkan, tarik ujung bloknya untuk memanjangkan", fontSize = 12.sp)
+                    FontPicker(font, input) { font = it }
                 }
             },
             confirmButton = {
                 TextButton({
-                    change(project.copy(texts = project.texts + TextLayer(input.trim(), position, position + 3000, y = 0.7f * (1 - place))))
+                    change(project.copy(texts = project.texts + TextLayer(input.trim(), position, position + 3000, y = 0.7f * (1 - place), font = font)))
                     addingText = false
                 }, enabled = input.isNotBlank()) { Text("Tambah") }
             },
@@ -364,11 +365,30 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             confirmButton = { TextButton({ choosingTransition = false }) { Text("Tutup") } })
     }
     removingText?.let { t ->
+        var input by remember(t) { mutableStateOf(t.text) }
+        var font by remember(t) { mutableStateOf(t.font) }
         AlertDialog(onDismissRequest = { removingText = null },
-            title = { Text("Hapus teks?") },
-            text = { Text(t.text) },
-            confirmButton = { TextButton({ change(project.copy(texts = project.texts - t)); removingText = null }) { Text("Hapus") } },
-            dismissButton = { TextButton({ removingText = null }) { Text("Batal") } })
+            title = { Text("Ubah teks") },
+            text = {
+                Column {
+                    OutlinedTextField(input, { input = it })
+                    FontPicker(font, input) { font = it }
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    change(project.copy(texts = project.texts.map {
+                        if (it == t) t.copy(text = input.trim(), font = font) else it
+                    }))
+                    removingText = null
+                }, enabled = input.isNotBlank()) { Text("Simpan") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton({ change(project.copy(texts = project.texts - t)); removingText = null }) { Text("Hapus") }
+                    TextButton({ removingText = null }) { Text("Batal") }
+                }
+            })
     }
     exporting?.let { e ->
         AlertDialog(onDismissRequest = {},
@@ -397,7 +417,8 @@ private fun BoxScope.PreviewText(layer: TextLayer, width: Float, height: Float, 
                 draft = draft.copy(x = (draft.x + amount.x * 2 / width).coerceIn(-1f, 1f),
                     y = (draft.y - amount.y * 2 / height).coerceIn(-1f, 1f))
             }
-        }, color = Color.White, fontSize = size, textAlign = TextAlign.Center)
+        }, color = Color.White, fontSize = size, textAlign = TextAlign.Center,
+        fontFamily = fontFamily(draft.font))
 }
 
 /** Blok teks di timeline: geser tengahnya untuk pindah waktu, tarik ujungnya untuk ubah durasi. */
