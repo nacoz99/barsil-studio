@@ -45,6 +45,7 @@ import com.barsil.studio.project.Transition
 import com.barsil.studio.project.poseAt
 import com.barsil.studio.project.Project
 import com.barsil.studio.project.TextLayer
+import com.barsil.studio.project.VideoLayer
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -126,6 +127,24 @@ class VideoExport(
             EditedMediaItem.Builder(media).setEffects(Effects(audio, video)).build()
         }
         val sequences = mutableListOf(EditedMediaItemSequence.Builder(items).build())
+        // Setiap video PiP menjadi sequence video terpisah yang ditumpuk di atas sequence utama.
+        // Overlay dimulai dari awal timeline dan berjalan sampai durasi sumbernya habis.
+        project.videoOverlays.forEach { layer ->
+            val overlayItem = EditedMediaItem.Builder(MediaItem.fromUri(layer.uri))
+                .setRemoveAudio(true)
+                .setEffects(Effects(emptyList(), listOf(
+                    Presentation.createForWidthAndHeight(
+                        (outWidth * layer.scale.coerceIn(0.08f, 0.9f)).toInt().coerceAtLeast(2) / 2 * 2,
+                        (((h * scale).toInt() / 2 * 2) * layer.scale.coerceIn(0.08f, 0.9f)).toInt().coerceAtLeast(2) / 2 * 2,
+                        Presentation.LAYOUT_SCALE_TO_FIT
+                    ),
+                    MatrixTransformation { _ ->
+                        Matrix().apply { postTranslate(2f * layer.x.coerceIn(-1f, 1f), -2f * layer.y.coerceIn(-1f, 1f)) }
+                    }
+                )))
+                .build()
+            sequences += EditedMediaItemSequence(listOf(overlayItem))
+        }
         project.music?.let { uri ->
             val music = EditedMediaItem.Builder(MediaItem.fromUri(uri)).setRemoveVideo(true).build()
             sequences += EditedMediaItemSequence(listOf(music), /* isLooping= */ true)

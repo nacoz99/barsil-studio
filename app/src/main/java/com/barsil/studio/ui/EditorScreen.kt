@@ -110,6 +110,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
     var removingText by remember { mutableStateOf<TextLayer?>(null) }
     var editingAudioTrack by remember { mutableIntStateOf(-1) }
     var editingImageOverlay by remember { mutableIntStateOf(-1) }
+    var editingVideoOverlay by remember { mutableIntStateOf(-1) }
 
     // Musik latar untuk preview, mengikuti posisi video
     val music = remember { ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ONE } }
@@ -160,6 +161,13 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         }.onSuccess {
             change(project.copy(imageOverlays = project.imageOverlays + ImageLayer(uri.toString())))
         }.onFailure { Toast.makeText(context, "Foto overlay gagal ditambahkan", Toast.LENGTH_LONG).show() }
+    }
+    val videoOverlayPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }.onSuccess {
+            change(project.copy(videoOverlays = project.videoOverlays + VideoLayer(uri.toString())))
+        }.onFailure { Toast.makeText(context, "Video overlay gagal ditambahkan", Toast.LENGTH_LONG).show() }
     }
     val overlayBitmaps by produceState(initialValue = emptyMap<String, Bitmap>(), project.imageOverlays) {
         value = withContext(Dispatchers.IO) {
@@ -345,6 +353,12 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                         }
                     }
                     Track("+ Tambahkan overlay foto", width(total)) { player.pause(); imageOverlayPicker.launch(arrayOf("image/*")) }
+                    project.videoOverlays.forEachIndexed { index, layer ->
+                        Track("▶ Video PiP ${index + 1} · ${(layer.scale * 100).toInt()}% (ketuk untuk atur)", width(total)) {
+                            player.pause(); editingVideoOverlay = index
+                        }
+                    }
+                    Track("+ Tambahkan video overlay / PiP", width(total)) { player.pause(); videoOverlayPicker.launch(arrayOf("video/*")) }
                     if (project.texts.isEmpty()) Track("+ Tambahkan teks", width(total)) { addingText = true }
                     Column(Modifier.width(width(maxOf(total, project.texts.maxOfOrNull { it.endMs } ?: 0L))).heightIn(max = 80.dp)
                         .verticalScroll(rememberScrollState()),
@@ -431,6 +445,46 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                         editingImageOverlay = -1
                     }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
                     TextButton({ editingImageOverlay = -1 }) { Text("Batal") }
+                }
+            }
+        )
+    }
+
+    if (editingVideoOverlay in project.videoOverlays.indices) {
+        val index = editingVideoOverlay
+        val layer = project.videoOverlays[index]
+        var x by remember(index, layer.x) { mutableFloatStateOf(layer.x) }
+        var y by remember(index, layer.y) { mutableFloatStateOf(layer.y) }
+        var scale by remember(index, layer.scale) { mutableFloatStateOf(layer.scale) }
+        AlertDialog(
+            onDismissRequest = { editingVideoOverlay = -1 },
+            title = { Text("Atur video PiP ${index + 1}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Posisi horizontal")
+                    Slider(x, { x = it }, valueRange = -1f..1f)
+                    Text("Posisi vertikal")
+                    Slider(y, { y = it }, valueRange = -1f..1f)
+                    Text("Ukuran · ${(scale * 100).toInt()}%")
+                    Slider(scale, { scale = it }, valueRange = 0.08f..0.9f)
+                    Text("Video PiP berjalan dari awal timeline. Pengaturan durasi dan preview langsung akan ditambahkan pada tahap berikutnya.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    change(project.copy(videoOverlays = project.videoOverlays.mapIndexed { i, old ->
+                        if (i == index) old.copy(x = x, y = y, scale = scale) else old
+                    }))
+                    editingVideoOverlay = -1
+                }) { Text("Simpan") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton({
+                        change(project.copy(videoOverlays = project.videoOverlays.filterIndexed { i, _ -> i != index }))
+                        editingVideoOverlay = -1
+                    }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
+                    TextButton({ editingVideoOverlay = -1 }) { Text("Batal") }
                 }
             }
         )
