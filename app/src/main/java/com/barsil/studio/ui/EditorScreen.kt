@@ -61,6 +61,7 @@ import java.util.Locale
 @Composable
 fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
+    val latestProject = rememberUpdatedState(project)
     var clips by remember {
         mutableStateOf(project.clips.ifEmpty {
             runCatching { listOf(videoClip(context, Uri.parse(project.uri))) }.getOrDefault(emptyList())
@@ -322,9 +323,26 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                 project.videoOverlays.forEachIndexed { overlayIndex, layer ->
                     val overlayPlayer = videoOverlayPlayers.getOrNull(overlayIndex)
                     if (overlayPlayer != null) key(layer.uri) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = BiasAlignment(
-                            layer.x.coerceIn(-1f, 1f), layer.y.coerceIn(-1f, 1f)
-                        )) {
+                        Box(
+                            Modifier.fillMaxSize().pointerInput(overlayIndex) {
+                                detectDragGestures { pointerChange, dragAmount ->
+                                    pointerChange.consume()
+                                    val currentProject = latestProject.value
+                                    val currentLayer = currentProject.videoOverlays.getOrNull(overlayIndex)
+                                        ?: return@detectDragGestures
+                                    val nextX = (currentLayer.x + dragAmount.x / size.width.coerceAtLeast(1) * 2f)
+                                        .coerceIn(-1f, 1f)
+                                    val nextY = (currentLayer.y + dragAmount.y / size.height.coerceAtLeast(1) * 2f)
+                                        .coerceIn(-1f, 1f)
+                                    change(currentProject.copy(videoOverlays = currentProject.videoOverlays.mapIndexed { i, item ->
+                                        if (i == overlayIndex) item.copy(x = nextX, y = nextY) else item
+                                    }))
+                                }
+                            },
+                            contentAlignment = BiasAlignment(
+                                layer.x.coerceIn(-1f, 1f), layer.y.coerceIn(-1f, 1f)
+                            )
+                        ) {
                             AndroidView(
                                 factory = { viewContext ->
                                     PlayerView(viewContext).apply {
