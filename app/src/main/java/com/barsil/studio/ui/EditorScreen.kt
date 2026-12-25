@@ -328,7 +328,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                             AndroidView(
                                 factory = { viewContext ->
                                     PlayerView(viewContext).apply {
-                                        player = overlayPlayer
+                                        setPlayer(overlayPlayer)
                                         useController = false
                                         resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                                         setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
