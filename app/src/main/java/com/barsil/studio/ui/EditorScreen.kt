@@ -2,6 +2,7 @@ package com.barsil.studio.ui
 
 import androidx.compose.ui.draw.clip
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -31,6 +32,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -107,6 +109,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
     var choosingTransition by remember { mutableStateOf(false) }
     var removingText by remember { mutableStateOf<TextLayer?>(null) }
     var editingAudioTrack by remember { mutableIntStateOf(-1) }
+    var editingImageOverlay by remember { mutableIntStateOf(-1) }
 
     // Musik latar untuk preview, mengikuti posisi video
     val music = remember { ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ONE } }
@@ -150,6 +153,22 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }.onSuccess { change(project.copy(audioTracks = project.audioTracks + AudioLayer(uri.toString()))) }
             .onFailure { Toast.makeText(context, "Audio gagal ditambahkan", Toast.LENGTH_LONG).show() }
+    }
+    val imageOverlayPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }.onSuccess {
+            change(project.copy(imageOverlays = project.imageOverlays + ImageLayer(uri.toString())))
+        }.onFailure { Toast.makeText(context, "Foto overlay gagal ditambahkan", Toast.LENGTH_LONG).show() }
+    }
+    val overlayBitmaps by produceState(initialValue = emptyMap<String, Bitmap>(), project.imageOverlays) {
+        value = withContext(Dispatchers.IO) {
+            project.imageOverlays.mapNotNull { layer ->
+                runCatching {
+                    context.contentResolver.openInputStream(Uri.parse(layer.uri))?.use { stream -> BitmapFactory.decodeStream(stream) }
+                }.getOrNull()?.let { layer.uri to it }
+            }.toMap()
+        }
     }
     fun edit(new: List<Clip>) {
         if (new == clips) {
@@ -233,6 +252,18 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                     scaleY = pose.sy
                     rotationZ = pose.rotation
                 })
+                project.imageOverlays.forEachIndexed { overlayIndex, layer ->
+                    val bitmap = overlayBitmaps[layer.uri]
+                    if (bitmap != null) key(layer.uri) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = BiasAlignment(layer.x.coerceIn(-1f, 1f), layer.y.coerceIn(-1f, 1f))) {
+                            Image(bitmap.asImageBitmap(), contentDescription = "Overlay foto ${overlayIndex + 1}",
+                                modifier = Modifier.fillMaxWidth(layer.scale.coerceIn(0.08f, 0.9f))
+                                    .graphicsLayer { alpha = layer.alpha.coerceIn(0f, 1f) }
+                                    .clickable { player.pause(); editingImageOverlay = overlayIndex },
+                                contentScale = ContentScale.Fit)
+                        }
+                    }
+                }
                 if (pose.light < 1f) Box(Modifier.fillMaxSize()
                     .background(Color(0xFF000000 or pose.color.toLong()).copy(alpha = 1 - pose.light)))
                 val textSize = with(LocalDensity.current) { (maxWidth * 0.07f).toSp() }
@@ -308,6 +339,12 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                         }
                     }
                     Track("+ Tambahkan track audio", width(total)) { player.pause(); audioTrackPicker.launch(arrayOf("audio/*")) }
+                    project.imageOverlays.forEachIndexed { index, layer ->
+                        Track("▧ Overlay foto ${index + 1} · ${(layer.scale * 100).toInt()}% (ketuk untuk atur)", width(total)) {
+                            player.pause(); editingImageOverlay = index
+                        }
+                    }
+                    Track("+ Tambahkan overlay foto", width(total)) { player.pause(); imageOverlayPicker.launch(arrayOf("image/*")) }
                     if (project.texts.isEmpty()) Track("+ Tambahkan teks", width(total)) { addingText = true }
                     Column(Modifier.width(width(maxOf(total, project.texts.maxOfOrNull { it.endMs } ?: 0L))).heightIn(max = 80.dp)
                         .verticalScroll(rememberScrollState()),
@@ -334,6 +371,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             Tool("✂", "Split", some) { edit(clips.split(position)) }
             Tool("T", "Teks", some) { player.pause(); addingText = true }
             Tool("♪", "Audio", some) { player.pause(); musicPicker.launch(arrayOf("audio/*")) }
+            Tool("▧", "Overlay", some) { player.pause(); imageOverlayPicker.launch(arrayOf("image/*")) }
             Tool("⇥", "Mulai", some) {
                 val start = clips.startOf(active)
                 edit(clips.trimStart(position)); position = start
@@ -354,6 +392,48 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             Tool("＋", "Zoom", true) { zoom = (zoom * 1.5f).coerceAtMost(300f) }
             Tool("－", "Zoom", true) { zoom = (zoom / 1.5f).coerceAtLeast(8f) }
         }
+    }
+
+    if (editingImageOverlay in project.imageOverlays.indices) {
+        val index = editingImageOverlay
+        val layer = project.imageOverlays[index]
+        var x by remember(index, layer.x) { mutableFloatStateOf(layer.x) }
+        var y by remember(index, layer.y) { mutableFloatStateOf(layer.y) }
+        var scale by remember(index, layer.scale) { mutableFloatStateOf(layer.scale) }
+        var alpha by remember(index, layer.alpha) { mutableFloatStateOf(layer.alpha) }
+        AlertDialog(
+            onDismissRequest = { editingImageOverlay = -1 },
+            title = { Text("Atur overlay foto ${index + 1}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Posisi horizontal")
+                    Slider(x, { x = it }, valueRange = -1f..1f)
+                    Text("Posisi vertikal")
+                    Slider(y, { y = it }, valueRange = -1f..1f)
+                    Text("Ukuran · ${(scale * 100).toInt()}%")
+                    Slider(scale, { scale = it }, valueRange = 0.08f..0.9f)
+                    Text("Transparansi · ${(alpha * 100).toInt()}%")
+                    Slider(alpha, { alpha = it }, valueRange = 0f..1f)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    change(project.copy(imageOverlays = project.imageOverlays.mapIndexed { i, old ->
+                        if (i == index) old.copy(x = x, y = y, scale = scale, alpha = alpha) else old
+                    }))
+                    editingImageOverlay = -1
+                }) { Text("Simpan") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton({
+                        change(project.copy(imageOverlays = project.imageOverlays.filterIndexed { i, _ -> i != index }))
+                        editingImageOverlay = -1
+                    }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
+                    TextButton({ editingImageOverlay = -1 }) { Text("Batal") }
+                }
+            }
+        )
     }
 
     if (editingAudioTrack in project.audioTracks.indices) {

@@ -1,6 +1,7 @@
 package com.barsil.studio.media
 
 import android.content.ContentValues
+import android.graphics.BitmapFactory
 import android.content.Context
 import android.graphics.Matrix
 import android.text.SpannableString
@@ -23,6 +24,7 @@ import androidx.media3.common.audio.SpeedChangingAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
@@ -77,6 +79,20 @@ class VideoExport(
         val frame = Presentation.createForWidthAndHeight(
             outWidth, (h * scale).toInt() / 2 * 2, Presentation.LAYOUT_SCALE_TO_FIT)
         var clipStart = 0L
+        // Foto overlay dirender di atas setiap klip; bitmap dibaca sekali untuk seluruh proses ekspor.
+        val imageOverlays = project.imageOverlays.mapNotNull { layer ->
+            runCatching {
+                context.contentResolver.openInputStream(android.net.Uri.parse(layer.uri))?.use { BitmapFactory.decodeStream(it) }
+                    ?.let { bitmap ->
+                        BitmapOverlay.createStaticBitmapOverlay(bitmap, OverlaySettings.Builder()
+                            .setOverlayFrameAnchor(0f, 0f)
+                            .setBackgroundFrameAnchor(layer.x.coerceIn(-1f, 1f), layer.y.coerceIn(-1f, 1f))
+                            .setScale(layer.scale.coerceIn(0.08f, 0.9f), layer.scale.coerceIn(0.08f, 0.9f))
+                            .setAlphaScale(layer.alpha.coerceIn(0f, 1f))
+                            .build())
+                    }
+            }.getOrNull()
+        }
 
         val items = clips.mapIndexed { index, c ->
             val media = MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
@@ -101,9 +117,10 @@ class VideoExport(
                 video += motion(index, c.speed, aspect)
                 video += fade(index, c.speed)
             }
-            val overlays: List<TextureOverlay> = project.texts
+            val textOverlays: List<TextureOverlay> = project.texts
                 .filter { it.startMs < end && it.endMs > start }
                 .map { overlay(it, start, c.speed, outWidth) }
+            val overlays: List<TextureOverlay> = textOverlays + imageOverlays
             if (overlays.isNotEmpty()) video += OverlayEffect(overlays)
             if (c.speed != 1f) video += SpeedChangeEffect(c.speed)
             EditedMediaItem.Builder(media).setEffects(Effects(audio, video)).build()
