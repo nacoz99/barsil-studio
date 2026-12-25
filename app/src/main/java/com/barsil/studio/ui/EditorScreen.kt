@@ -166,7 +166,15 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         if (uri != null) runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }.onSuccess {
-            change(project.copy(videoOverlays = project.videoOverlays + VideoLayer(uri.toString())))
+            val retriever = MediaMetadataRetriever()
+            val duration = runCatching {
+                retriever.setDataSource(context, uri)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: -1L
+            }.getOrDefault(-1L)
+            runCatching { retriever.release() }
+            change(project.copy(videoOverlays = project.videoOverlays + VideoLayer(
+                uri.toString(), sourceStartMs = 0L, sourceEndMs = duration
+            )))
         }.onFailure { Toast.makeText(context, "Video overlay gagal ditambahkan", Toast.LENGTH_LONG).show() }
     }
     val overlayBitmaps by produceState(initialValue = emptyMap<String, Bitmap>(), project.imageOverlays) {
@@ -456,6 +464,19 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         var x by remember(index, layer.x) { mutableFloatStateOf(layer.x) }
         var y by remember(index, layer.y) { mutableFloatStateOf(layer.y) }
         var scale by remember(index, layer.scale) { mutableFloatStateOf(layer.scale) }
+        val sourceDuration = remember(index, layer.uri) {
+            runCatching {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(context, Uri.parse(layer.uri))
+                val value = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                retriever.release()
+                value
+            }.getOrDefault(0L).coerceAtLeast(0L)
+        }
+        var trimStart by remember(index, layer.sourceStartMs) { mutableFloatStateOf(layer.sourceStartMs.toFloat()) }
+        var trimEnd by remember(index, layer.sourceEndMs, sourceDuration) {
+            mutableFloatStateOf((if (layer.sourceEndMs > 0) layer.sourceEndMs else sourceDuration).toFloat())
+        }
         AlertDialog(
             onDismissRequest = { editingVideoOverlay = -1 },
             title = { Text("Atur video PiP ${index + 1}") },
@@ -467,13 +488,27 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                     Slider(y, { y = it }, valueRange = -1f..1f)
                     Text("Ukuran · ${(scale * 100).toInt()}%")
                     Slider(scale, { scale = it }, valueRange = 0.08f..0.9f)
-                    Text("Video PiP berjalan dari awal timeline. Pengaturan durasi dan preview langsung akan ditambahkan pada tahap berikutnya.", style = MaterialTheme.typography.bodySmall)
+                    if (sourceDuration > 0L) {
+                        Text("Potong awal sumber: ${time(trimStart.toLong())}")
+                        Slider(value = trimStart.coerceIn(0f, (sourceDuration - 1).coerceAtLeast(0L).toFloat()),
+                            onValueChange = { trimStart = it; if (trimEnd <= it) trimEnd = (it + 1).coerceAtMost(sourceDuration.toFloat()) },
+                            valueRange = 0f..(sourceDuration - 1).coerceAtLeast(0L).toFloat())
+                        Text("Potong akhir sumber: ${time(trimEnd.toLong())}")
+                        Slider(value = trimEnd.coerceIn((trimStart + 1).coerceAtMost(sourceDuration.toFloat()), sourceDuration.toFloat()),
+                            onValueChange = { trimEnd = it; if (trimStart >= it) trimStart = (it - 1).coerceAtLeast(0f) },
+                            valueRange = (trimStart + 1).coerceAtMost(sourceDuration.toFloat())..sourceDuration.toFloat())
+                    } else {
+                        Text("Durasi sumber tidak dapat dibaca; pemotongan tidak tersedia.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Trim diterapkan saat ekspor. Video tetap dimulai dari awal timeline.", style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
                 TextButton({
                     change(project.copy(videoOverlays = project.videoOverlays.mapIndexed { i, old ->
-                        if (i == index) old.copy(x = x, y = y, scale = scale) else old
+                        if (i == index) old.copy(x = x, y = y, scale = scale,
+                            sourceStartMs = trimStart.toLong(),
+                            sourceEndMs = if (sourceDuration > 0L) trimEnd.toLong() else -1L) else old
                     }))
                     editingVideoOverlay = -1
                 }) { Text("Simpan") }

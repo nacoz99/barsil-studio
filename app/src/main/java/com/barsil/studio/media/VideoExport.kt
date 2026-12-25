@@ -130,7 +130,14 @@ class VideoExport(
         // Setiap video PiP menjadi sequence video terpisah yang ditumpuk di atas sequence utama.
         // Overlay dimulai dari awal timeline dan berjalan sampai durasi sumbernya habis.
         project.videoOverlays.forEach { layer ->
-            val overlayItem = EditedMediaItem.Builder(MediaItem.fromUri(layer.uri))
+            val overlayMedia = MediaItem.Builder().setUri(layer.uri).apply {
+                if (layer.sourceEndMs > layer.sourceStartMs) {
+                    setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(layer.sourceStartMs)
+                        .setEndPositionMs(layer.sourceEndMs).build())
+                }
+            }.build()
+            val overlayItem = EditedMediaItem.Builder(overlayMedia)
                 .setRemoveAudio(true)
                 .setEffects(Effects(emptyList(), listOf(
                     Presentation.createForWidthAndHeight(
