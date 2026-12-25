@@ -118,6 +118,45 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
     val extraAudioPlayers = remember(project.audioTracks) {
         project.audioTracks.map { ExoPlayer.Builder(context).build() }
     }
+    // Pemutar terpisah untuk setiap video PiP agar preview dapat tampil bersamaan
+    // dengan video utama tanpa mengambil alih surface PlayerView utama.
+    val videoOverlayPlayers = remember(project.videoOverlays) {
+        project.videoOverlays.map { ExoPlayer.Builder(context).build() }
+    }
+    DisposableEffect(videoOverlayPlayers) {
+        onDispose { videoOverlayPlayers.forEach { it.release() } }
+    }
+    LaunchedEffect(project.videoOverlays, videoOverlayPlayers) {
+        project.videoOverlays.forEachIndexed { index, layer ->
+            val overlayPlayer = videoOverlayPlayers.getOrNull(index) ?: return@forEachIndexed
+            val clipping = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(layer.sourceStartMs.coerceAtLeast(0L))
+                .apply { if (layer.sourceEndMs > layer.sourceStartMs) setEndPositionMs(layer.sourceEndMs) }
+                .build()
+            overlayPlayer.setMediaItem(MediaItem.Builder().setUri(layer.uri)
+                .setClippingConfiguration(clipping).build())
+            overlayPlayer.repeatMode = Player.REPEAT_MODE_OFF
+            overlayPlayer.volume = 0f
+            overlayPlayer.prepare()
+        }
+    }
+    LaunchedEffect(playing, videoOverlayPlayers) {
+        videoOverlayPlayers.forEach { overlayPlayer ->
+            if (playing) overlayPlayer.play() else overlayPlayer.pause()
+        }
+    }
+    LaunchedEffect(position, playing, project.videoOverlays, videoOverlayPlayers) {
+        if (!playing) {
+            project.videoOverlays.forEachIndexed { index, layer ->
+                val overlayPlayer = videoOverlayPlayers.getOrNull(index) ?: return@forEachIndexed
+                // Posisi ExoPlayer pada MediaItem yang sudah di-clip dimulai dari 0.
+                val clipLength = if (layer.sourceEndMs > layer.sourceStartMs)
+                    layer.sourceEndMs - layer.sourceStartMs else Long.MAX_VALUE
+                val target = position.coerceIn(0L, (clipLength - 1L).coerceAtLeast(0L))
+                overlayPlayer.seekTo(target)
+            }
+        }
+    }
     DisposableEffect(extraAudioPlayers) {
         onDispose { extraAudioPlayers.forEach { it.release() } }
     }
@@ -277,6 +316,30 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                                     .graphicsLayer { alpha = layer.alpha.coerceIn(0f, 1f) }
                                     .clickable { player.pause(); editingImageOverlay = overlayIndex },
                                 contentScale = ContentScale.Fit)
+                        }
+                    }
+                }
+                project.videoOverlays.forEachIndexed { overlayIndex, layer ->
+                    val overlayPlayer = videoOverlayPlayers.getOrNull(overlayIndex)
+                    if (overlayPlayer != null) key(layer.uri) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = BiasAlignment(
+                            layer.x.coerceIn(-1f, 1f), layer.y.coerceIn(-1f, 1f)
+                        )) {
+                            AndroidView(
+                                factory = { viewContext ->
+                                    PlayerView(viewContext).apply {
+                                        player = overlayPlayer
+                                        useController = false
+                                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                        setKeepContentOnPlayerReset(true)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(layer.scale.coerceIn(0.08f, 0.9f))
+                                    .aspectRatio(16f / 9f)
+                                    .graphicsLayer { alpha = layer.alpha.coerceIn(0f, 1f) }
+                                    .clickable { player.pause(); editingVideoOverlay = overlayIndex }
+                            )
                         }
                     }
                 }
