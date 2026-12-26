@@ -550,6 +550,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         var y by remember(index, layer.y) { mutableFloatStateOf(layer.y) }
         var scale by remember(index, layer.scale) { mutableFloatStateOf(layer.scale) }
         var rotation by remember(index, layer.rotation) { mutableFloatStateOf(layer.rotation) }
+        var alpha by remember(index, layer.alpha) { mutableFloatStateOf(layer.alpha) }
         val sourceDuration = remember(index, layer.uri) {
             runCatching {
                 val retriever = MediaMetadataRetriever()
@@ -576,6 +577,8 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                     Slider(scale, { scale = it }, valueRange = 0.08f..0.9f)
                     Text("Rotasi · ${rotation.toInt()}°")
                     Slider(rotation, { rotation = it }, valueRange = -180f..180f)
+                    Text("Transparansi · ${(alpha * 100).toInt()}%")
+                    Slider(alpha, { alpha = it }, valueRange = 0f..1f)
                     if (sourceDuration > 0L) {
                         Text("Potong awal sumber: ${time(trimStart.toLong())}")
                         Slider(value = trimStart.coerceIn(0f, (sourceDuration - 1).coerceAtLeast(0L).toFloat()),
@@ -594,7 +597,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             confirmButton = {
                 TextButton({
                     change(project.copy(videoOverlays = project.videoOverlays.mapIndexed { i, old ->
-                        if (i == index) old.copy(x = x, y = y, scale = scale, rotation = rotation,
+                        if (i == index) old.copy(x = x, y = y, scale = scale, rotation = rotation, alpha = alpha,
                             sourceStartMs = trimStart.toLong(),
                             sourceEndMs = if (sourceDuration > 0L) trimEnd.toLong() else -1L) else old
                     }))

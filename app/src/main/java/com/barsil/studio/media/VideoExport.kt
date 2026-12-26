@@ -145,6 +145,14 @@ class VideoExport(
                         (((h * scale).toInt() / 2 * 2) * layer.scale.coerceIn(0.08f, 0.9f)).toInt().coerceAtLeast(2) / 2 * 2,
                         Presentation.LAYOUT_SCALE_TO_FIT
                     ),
+                    RgbMatrix { _, _ ->
+                        floatArrayOf(
+                            1f, 0f, 0f, 0f,
+                            0f, 1f, 0f, 0f,
+                            0f, 0f, 1f, 0f,
+                            0f, 0f, 0f, layer.alpha.coerceIn(0f, 1f)
+                        )
+                    },
                     MatrixTransformation { _ ->
                         Matrix().apply {
                             postRotate(layer.rotation)
