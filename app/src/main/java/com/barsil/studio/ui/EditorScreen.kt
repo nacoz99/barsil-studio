@@ -9,6 +9,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import com.barsil.studio.project.poseAt
@@ -325,17 +326,17 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                     if (overlayPlayer != null) key(layer.uri) {
                         Box(
                             Modifier.fillMaxSize().pointerInput(overlayIndex) {
-                                detectDragGestures { pointerChange, dragAmount ->
-                                    pointerChange.consume()
+                                detectTransformGestures { _, pan, zoomChange, _ ->
                                     val currentProject = latestProject.value
                                     val currentLayer = currentProject.videoOverlays.getOrNull(overlayIndex)
-                                        ?: return@detectDragGestures
-                                    val nextX = (currentLayer.x + dragAmount.x / size.width.coerceAtLeast(1) * 2f)
+                                        ?: return@detectTransformGestures
+                                    val nextX = (currentLayer.x + pan.x / size.width.coerceAtLeast(1) * 2f)
                                         .coerceIn(-1f, 1f)
-                                    val nextY = (currentLayer.y + dragAmount.y / size.height.coerceAtLeast(1) * 2f)
+                                    val nextY = (currentLayer.y + pan.y / size.height.coerceAtLeast(1) * 2f)
                                         .coerceIn(-1f, 1f)
+                                    val nextScale = (currentLayer.scale * zoomChange).coerceIn(0.08f, 0.9f)
                                     change(currentProject.copy(videoOverlays = currentProject.videoOverlays.mapIndexed { i, item ->
-                                        if (i == overlayIndex) item.copy(x = nextX, y = nextY) else item
+                                        if (i == overlayIndex) item.copy(x = nextX, y = nextY, scale = nextScale) else item
                                     }))
                                 }
                             },
