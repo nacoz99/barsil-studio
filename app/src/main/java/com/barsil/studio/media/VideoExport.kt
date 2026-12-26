@@ -146,7 +146,10 @@ class VideoExport(
                         Presentation.LAYOUT_SCALE_TO_FIT
                     ),
                     MatrixTransformation { _ ->
-                        Matrix().apply { postTranslate(2f * layer.x.coerceIn(-1f, 1f), -2f * layer.y.coerceIn(-1f, 1f)) }
+                        Matrix().apply {
+                            postRotate(layer.rotation)
+                            postTranslate(2f * layer.x.coerceIn(-1f, 1f), -2f * layer.y.coerceIn(-1f, 1f))
+                        }
                     }
                 )))
                 .build()

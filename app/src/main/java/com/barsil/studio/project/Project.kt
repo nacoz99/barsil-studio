@@ -26,7 +26,8 @@ data class VideoLayer(
     val scale: Float = 0.32f,
     val alpha: Float = 1f,
     val sourceStartMs: Long = 0L,
-    val sourceEndMs: Long = -1L
+    val sourceEndMs: Long = -1L,
+    val rotation: Float = 0f
 )
 
 /** Teks di atas video. x/y = titik tengah, -1..1 (x ke kanan, y ke atas). */
@@ -77,7 +78,8 @@ class ProjectStore(context: Context) {
             VideoLayer(getString("uri"), optDouble("x", 0.55).toFloat(),
                 optDouble("y", -0.55).toFloat(), optDouble("scale", 0.32).toFloat(),
                 optDouble("alpha", 1.0).toFloat(),
-                optLong("sourceStartMs", 0L), optLong("sourceEndMs", -1L))
+                optLong("sourceStartMs", 0L), optLong("sourceEndMs", -1L),
+                optDouble("rotation", 0.0).toFloat())
         }
     }
 
@@ -113,7 +115,8 @@ class ProjectStore(context: Context) {
             val videoOverlays = JSONArray(it.videoOverlays.map { layer -> JSONObject().put("uri", layer.uri)
                 .put("x", layer.x.toDouble()).put("y", layer.y.toDouble())
                 .put("scale", layer.scale.toDouble()).put("alpha", layer.alpha.toDouble())
-                .put("sourceStartMs", layer.sourceStartMs).put("sourceEndMs", layer.sourceEndMs) })
+                .put("sourceStartMs", layer.sourceStartMs).put("sourceEndMs", layer.sourceEndMs)
+                .put("rotation", layer.rotation.toDouble()) })
             a.put(JSONObject().put("videoOverlays", videoOverlays).put("imageOverlays", imageOverlays).put("audioTracks", audioTracks).put("texts", texts).putOpt("music", it.music).put("id", it.id).put("name", it.name).put("uri", it.uri)
                 .put("video", it.isVideo).put("w", it.width).put("h", it.height).put("editedAt", it.editedAt)
                 .put("clips", JSONArray(it.clips.map { c -> JSONObject().put("uri", c.uri)

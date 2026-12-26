@@ -356,7 +356,10 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                                 },
                                 modifier = Modifier.fillMaxWidth(layer.scale.coerceIn(0.08f, 0.9f))
                                     .aspectRatio(16f / 9f)
-                                    .graphicsLayer { alpha = layer.alpha.coerceIn(0f, 1f) }
+                                    .graphicsLayer {
+                                        alpha = layer.alpha.coerceIn(0f, 1f)
+                                        rotationZ = layer.rotation
+                                    }
                                     .clickable { player.pause(); editingVideoOverlay = overlayIndex }
                             )
                         }
@@ -546,6 +549,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         var x by remember(index, layer.x) { mutableFloatStateOf(layer.x) }
         var y by remember(index, layer.y) { mutableFloatStateOf(layer.y) }
         var scale by remember(index, layer.scale) { mutableFloatStateOf(layer.scale) }
+        var rotation by remember(index, layer.rotation) { mutableFloatStateOf(layer.rotation) }
         val sourceDuration = remember(index, layer.uri) {
             runCatching {
                 val retriever = MediaMetadataRetriever()
@@ -570,6 +574,8 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                     Slider(y, { y = it }, valueRange = -1f..1f)
                     Text("Ukuran · ${(scale * 100).toInt()}%")
                     Slider(scale, { scale = it }, valueRange = 0.08f..0.9f)
+                    Text("Rotasi · ${rotation.toInt()}°")
+                    Slider(rotation, { rotation = it }, valueRange = -180f..180f)
                     if (sourceDuration > 0L) {
                         Text("Potong awal sumber: ${time(trimStart.toLong())}")
                         Slider(value = trimStart.coerceIn(0f, (sourceDuration - 1).coerceAtLeast(0L).toFloat()),
@@ -588,7 +594,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
             confirmButton = {
                 TextButton({
                     change(project.copy(videoOverlays = project.videoOverlays.mapIndexed { i, old ->
-                        if (i == index) old.copy(x = x, y = y, scale = scale,
+                        if (i == index) old.copy(x = x, y = y, scale = scale, rotation = rotation,
                             sourceStartMs = trimStart.toLong(),
                             sourceEndMs = if (sourceDuration > 0L) trimEnd.toLong() else -1L) else old
                     }))
