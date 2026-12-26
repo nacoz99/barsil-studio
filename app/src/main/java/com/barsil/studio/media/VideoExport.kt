@@ -155,6 +155,8 @@ class VideoExport(
                     },
                     MatrixTransformation { _ ->
                         Matrix().apply {
+                            postScale(if (layer.flipHorizontal) -1f else 1f,
+                                if (layer.flipVertical) -1f else 1f)
                             postRotate(layer.rotation)
                             postTranslate(2f * layer.x.coerceIn(-1f, 1f), -2f * layer.y.coerceIn(-1f, 1f))
                         }

@@ -359,6 +359,8 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                                     .graphicsLayer {
                                         alpha = layer.alpha.coerceIn(0f, 1f)
                                         rotationZ = layer.rotation
+                                        scaleX = if (layer.flipHorizontal) -1f else 1f
+                                        scaleY = if (layer.flipVertical) -1f else 1f
                                     }
                                     .clickable { player.pause(); editingVideoOverlay = overlayIndex }
                             )
@@ -551,6 +553,8 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
         var scale by remember(index, layer.scale) { mutableFloatStateOf(layer.scale) }
         var rotation by remember(index, layer.rotation) { mutableFloatStateOf(layer.rotation) }
         var alpha by remember(index, layer.alpha) { mutableFloatStateOf(layer.alpha) }
+        var flipHorizontal by remember(index, layer.flipHorizontal) { mutableStateOf(layer.flipHorizontal) }
+        var flipVertical by remember(index, layer.flipVertical) { mutableStateOf(layer.flipVertical) }
         val sourceDuration = remember(index, layer.uri) {
             runCatching {
                 val retriever = MediaMetadataRetriever()
@@ -579,6 +583,14 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                     Slider(rotation, { rotation = it }, valueRange = -180f..180f)
                     Text("Transparansi · ${(alpha * 100).toInt()}%")
                     Slider(alpha, { alpha = it }, valueRange = 0f..1f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Balik horizontal", Modifier.weight(1f))
+                        Switch(checked = flipHorizontal, onCheckedChange = { flipHorizontal = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Balik vertikal", Modifier.weight(1f))
+                        Switch(checked = flipVertical, onCheckedChange = { flipVertical = it })
+                    }
                     if (sourceDuration > 0L) {
                         Text("Potong awal sumber: ${time(trimStart.toLong())}")
                         Slider(value = trimStart.coerceIn(0f, (sourceDuration - 1).coerceAtLeast(0L).toFloat()),
@@ -598,6 +610,7 @@ fun EditorScreen(project: Project, onChange: (Project) -> Unit, onBack: () -> Un
                 TextButton({
                     change(project.copy(videoOverlays = project.videoOverlays.mapIndexed { i, old ->
                         if (i == index) old.copy(x = x, y = y, scale = scale, rotation = rotation, alpha = alpha,
+                            flipHorizontal = flipHorizontal, flipVertical = flipVertical,
                             sourceStartMs = trimStart.toLong(),
                             sourceEndMs = if (sourceDuration > 0L) trimEnd.toLong() else -1L) else old
                     }))
